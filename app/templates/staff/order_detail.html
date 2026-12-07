@@ -1,0 +1,154 @@
+{% extends "staff/layout.html" %}
+{% set nav = 'orders' %}
+{% block title %}Đơn #{{ order.id }}{% endblock %}
+
+{% set action_labels = {
+    'preparing': ('Bắt đầu pha chế', 'btn-primary'),
+    'served': ('Đã mang ra bàn', 'btn-primary'),
+    'paid': ('Thanh toán', 'btn-success'),
+    'cancelled': ('Huỷ đơn', 'btn-danger'),
+} %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <a class="small row" style="gap:4px;margin-bottom:6px;" href="{{ url_for('order.orders') }}">{{ icon('arrow-left') }} Đơn hàng</a>
+        <h1>Đơn #{{ order.id }} · Bàn {{ order.table_id }}</h1>
+        <p>
+            <span class="badge badge-{{ order.status }}">{{ order.status_label }}</span>
+            &nbsp;Tạo lúc {{ order.created_at|dt }}
+            {% if order.created_by %} bởi {{ order.created_by }}{% elif order.source == 'customer' %} · khách tự gọi{% endif %}
+        </p>
+    </div>
+    <div class="page-actions">
+        <a class="btn btn-outline" href="{{ url_for('order.invoice', id=order.id) }}" target="_blank" rel="noopener">{{ icon('printer') }} Hoá đơn PDF</a>
+        {% for next_status in order.allowed_transitions() %}
+        {% set label, cls = action_labels[next_status] %}
+        <form action="{{ url_for('order.change_status', id=order.id) }}" method="POST"
+              {% if next_status in ('paid', 'cancelled') %}data-confirm="{{ label }} đơn #{{ order.id }}?"{% endif %}>
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <input type="hidden" name="status" value="{{ next_status }}">
+            <button class="btn {{ cls }}" type="submit">{{ label }}</button>
+        </form>
+        {% endfor %}
+    </div>
+</div>
+
+{% if siblings %}
+<div class="alert alert-error" style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-bottom:18px;">
+    <div style="flex:1 1 320px;">
+        <strong>Bàn {{ order.table_id }} đang có {{ siblings|length + 1 }} đơn chưa thanh toán</strong>
+        ({% for o in siblings %}<a href="{{ url_for('order.detail', id=o.id) }}">#{{ o.id }}</a> {{ o.total_price|vnd }}{{ ', ' if not loop.last }}{% endfor %}).
+        Gộp lại để bàn chỉ có một hoá đơn.
+    </div>
+    <form action="{{ url_for('order.merge', id=order.id) }}" method="POST"
+          data-confirm="Gộp tất cả đơn đang mở của bàn {{ order.table_id }} vào đơn #{{ order.id }}?">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button class="btn btn-primary" type="submit">Gộp vào đơn #{{ order.id }}</button>
+    </form>
+</div>
+{% endif %}
+
+<section class="grid">
+    <article class="card col-8 card-flush">
+        <div class="card-header">
+            <h2>Chi tiết món</h2>
+            {% if order.is_editable %}<span class="muted small">Đặt số lượng 0 để xoá món</span>{% endif %}
+        </div>
+        <form action="{{ url_for('order.update_items', id=order.id) }}" method="POST">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <div class="table-wrap">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Món</th>
+                            <th class="text-right">Đơn giá</th>
+                            <th class="text-right" style="width:120px;">Số lượng</th>
+                            <th class="text-right">Thành tiền</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for d in order.details %}
+                        <tr>
+                            <td>
+                                {{ d.product_name }}
+                                {% if order.is_editable %}
+                                <input name="detail_note" value="{{ d.note or '' }}" maxlength="120" placeholder="Ghi chú món (ít đá…)"
+                                       style="margin-top:6px;min-height:32px;font-size:0.85rem;" aria-label="Ghi chú cho {{ d.product_name }}">
+                                {% elif d.note %}<div class="line-note">📝 {{ d.note }}</div>{% endif %}
+                            </td>
+                            <td class="text-right money">{{ d.unit_price|vnd }}</td>
+                            <td class="text-right">
+                                {% if order.is_editable %}
+                                <input type="hidden" name="detail_id" value="{{ d.id }}">
+                                <input type="number" name="quantity" min="0" max="99" value="{{ d.quantity }}" style="width:80px;" aria-label="Số lượng {{ d.product_name }}">
+                                {% else %}{{ d.quantity }}{% endif %}
+                            </td>
+                            <td class="text-right money">{{ d.line_total|vnd }}</td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                    <tfoot>
+                        <tr>
+                            <td colspan="3">Tổng cộng</td>
+                            <td class="text-right money">{{ order.total_price|vnd }}</td>
+                        </tr>
+                    </tfoot>
+                </table>
+            </div>
+            {% if order.is_editable %}
+            <div style="padding:14px 20px;" class="row">
+                <button class="btn btn-primary" type="submit">Lưu thay đổi</button>
+            </div>
+            {% endif %}
+        </form>
+    </article>
+
+    <aside class="col-4 stack">
+        <div class="card">
+            <h2 style="margin-bottom:12px;">Thông tin</h2>
+            <dl class="stack" style="margin:0;gap:8px;">
+                <div class="row-between"><dt class="muted">Nguồn</dt><dd style="margin:0">{{ 'Khách tự gọi (QR/menu)' if order.source == 'customer' else 'Nhân viên' }}</dd></div>
+                <div class="row-between"><dt class="muted">Số món</dt><dd style="margin:0">{{ order.item_count }}</dd></div>
+                <div class="row-between"><dt class="muted">Lượt gọi món</dt><dd style="margin:0">{{ order.rounds or 1 }}{% if (order.rounds or 1) > 1 %} <span class="badge badge-pending badge-plain">có gọi thêm</span>{% endif %}</dd></div>
+                <div class="row-between"><dt class="muted">Cập nhật</dt><dd style="margin:0">{{ order.updated_at|dt }}</dd></div>
+                {% if order.paid_at %}<div class="row-between"><dt class="muted">Thanh toán</dt><dd style="margin:0">{{ order.paid_at|dt }}</dd></div>{% endif %}
+            </dl>
+            <form action="{{ url_for('order.update_note', id=order.id) }}" method="POST" style="margin-top:14px;">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <div class="field" style="margin-bottom:8px;">
+                    <label for="orderNote">Ghi chú đơn</label>
+                    {% if order.is_active %}
+                    <textarea id="orderNote" name="note" maxlength="255" rows="3" placeholder="VD: khách dị ứng đậu phộng, mang ra cùng lúc…">{{ order.note or '' }}</textarea>
+                    {% else %}
+                    <div class="alert alert-info" style="margin:0;">{{ order.note or 'Không có ghi chú.' }}</div>
+                    {% endif %}
+                </div>
+                {% if order.is_active %}<button class="btn btn-outline btn-sm" type="submit">Lưu ghi chú</button>{% endif %}
+            </form>
+        </div>
+        <div class="card">
+            <h2 style="margin-bottom:8px;">Liên hệ bàn {{ order.table_id }}</h2>
+            <p class="muted small">Nhắn tin trực tiếp tới khách đang ngồi bàn này.</p>
+            <a class="btn btn-outline btn-block" href="{{ url_for('chat.chat', table=order.table_id) }}">{{ icon('message') }} Mở chat</a>
+        </div>
+    </aside>
+</section>
+{% endblock %}
+
+{% block page_scripts %}
+<script>
+  if (window.staffSocket) {
+    ["order_updated", "order_added"].forEach(function (evt) {
+      window.staffSocket.on(evt, function (o) { if (o.id === {{ order.id }}) window.location.reload(); });
+    });
+  }
+  function checkOrder() {
+    Cafe.api("{{ url_for('customer.api_order', code=order.public_code) }}").then(function (o) {
+      if (o.status !== {{ order.status|tojson }} || o.total_price !== {{ order.total_price|tojson }}) window.location.reload();
+    }).catch(function () {});
+  }
+  document.addEventListener("socket:reconnected", checkOrder);
+  document.addEventListener("orders:changed", checkOrder);
+</script>
+{% endblock %}

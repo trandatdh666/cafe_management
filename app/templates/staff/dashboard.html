@@ -1,0 +1,277 @@
+{% extends "staff/layout.html" %}
+{% set nav = 'dashboard' %}
+{% block title %}Tổng quan{% endblock %}
+
+{% macro order_card(o) -%}
+<article class="order-card status-{{ o.status }}" data-order-id="{{ o.id }}">
+    <div class="row-between">
+        <span class="table-no">Bàn {{ o.table_id }}{% if (o.rounds or 1) > 1 %} <span class="badge badge-pending badge-plain" title="Bàn đã gọi thêm món">+ gọi thêm</span>{% endif %}</span>
+        <span class="badge badge-{{ o.status }}">{{ o.status_label }}</span>
+    </div>
+    <div class="row-between small muted">
+        <a href="{{ url_for('order.detail', id=o.id) }}">#{{ o.id }}</a>
+        <span>{{ o.created_at|dt('%H:%M') }} · {{ 'Khách tự gọi' if o.source == 'customer' else 'Nhân viên' }}</span>
+    </div>
+    <ul>
+        {% for d in o.details %}
+        <li><span>{{ d.quantity }} × {{ d.product_name }}{% if d.note %}<span class="line-note">📝 {{ d.note }}</span>{% endif %}</span></li>
+        {% endfor %}
+    </ul>
+    {% if o.note %}<div class="note">{{ o.note }}</div>{% endif %}
+    <div class="row-between"><span class="muted small">Tổng</span><span class="money">{{ o.total_price|vnd }}</span></div>
+    <div class="actions">
+        {% for next_status in o.allowed_transitions() if next_status != 'cancelled' %}
+        <form action="{{ url_for('order.change_status', id=o.id) }}" method="POST">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <input type="hidden" name="status" value="{{ next_status }}">
+            <button class="btn btn-sm {{ 'btn-success' if next_status == 'paid' else 'btn-primary' }}" type="submit">
+                {{ {'preparing': 'Bắt đầu pha', 'served': 'Đã mang ra', 'paid': 'Thanh toán'}[next_status] }}
+            </button>
+        </form>
+        {% endfor %}
+    </div>
+</article>
+{%- endmacro %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <h1>Xin chào, {{ current_user.display_name }} 👋</h1>
+        <p>{% if current_user.is_admin %}Tình hình kinh doanh của quán hôm nay · <a href="{{ url_for('admin.manage') }}">Xem báo cáo chi tiết →</a>{% else %}Các đơn cần xử lý trong ca làm việc.{% endif %}</p>
+    </div>
+    <div class="page-actions">
+        <a class="btn btn-outline" href="{{ url_for('order.orders') }}">{{ icon('receipt') }} Tất cả đơn</a>
+        <a class="btn btn-primary" href="{{ url_for('order.new_order') }}">{{ icon('plus') }} Gọi món</a>
+    </div>
+</div>
+
+{% if stale_orders %}
+<div class="alert alert-error" style="margin-bottom:18px;">
+    <strong>{{ stale_orders|length }} đơn đã mở hơn {{ stale_hours }} giờ mà chưa thanh toán</strong>
+    (bàn {% for t in stale_orders|map(attribute='table_id')|unique|sort %}{{ t }}{{ ', ' if not loop.last }}{% endfor %}).
+    Hãy thanh toán hoặc huỷ các đơn này để bàn trống cho khách mới:
+    {% for o in stale_orders %}<a href="{{ url_for('order.detail', id=o.id) }}">#{{ o.id }}</a>{{ ', ' if not loop.last }}{% endfor %}.
+</div>
+{% endif %}
+
+<section class="kpi-grid" aria-label="Chỉ số hôm nay">
+    {% if current_user.is_admin %}
+    <div class="card kpi">
+        <div class="kpi-icon">{{ icon('wallet') }}</div>
+        <div>
+            <div class="kpi-label">Doanh thu hôm nay</div>
+            <div class="kpi-value">{{ stats.revenue_today|vnd }}</div>
+            <div class="kpi-sub">
+                {% if stats.revenue_change is not none %}
+                <span class="{{ 'trend-up' if stats.revenue_change >= 0 else 'trend-down' }}">{{ '+' if stats.revenue_change >= 0 }}{{ stats.revenue_change }}%</span> so với hôm qua
+                {% else %}Hôm qua: {{ stats.revenue_yesterday|vnd }}{% endif %}
+            </div>
+        </div>
+    </div>
+    {% endif %}
+    <div class="card kpi">
+        <div class="kpi-icon">{{ icon('receipt') }}</div>
+        <div>
+            <div class="kpi-label">Đơn hôm nay</div>
+            <div class="kpi-value">{{ stats.orders_today }}</div>
+            <div class="kpi-sub">{% if current_user.is_admin %}TB {{ stats.avg_order_value|vnd }} / đơn{% else %}Không tính đơn huỷ{% endif %}</div>
+        </div>
+    </div>
+    <div class="card kpi">
+        <div class="kpi-icon">{{ icon('clock') }}</div>
+        <div>
+            <div class="kpi-label">Đang xử lý</div>
+            <div class="kpi-value" id="kpiActive">{{ stats.active_orders }}</div>
+            <div class="kpi-sub">{% if current_user.is_admin %}Chưa thu {{ stats.unpaid_value|vnd }}{% else %}Chờ pha chế / phục vụ / thanh toán{% endif %}</div>
+        </div>
+    </div>
+    {% if current_user.is_admin %}
+    <div class="card kpi">
+        <div class="kpi-icon">{{ icon('trend') }}</div>
+        <div>
+            <div class="kpi-label">Tổng doanh thu</div>
+            <div class="kpi-value">{{ stats.total_paid_revenue|vnd }}</div>
+            <div class="kpi-sub">{{ stats.total_orders }} đơn từ trước đến nay</div>
+        </div>
+    </div>
+    {% else %}
+    <a class="card kpi" href="{{ url_for('admin.daily_report') }}" style="color:inherit;">
+        <div class="kpi-icon">{{ icon('wallet') }}</div>
+        <div>
+            <div class="kpi-label">Doanh thu hôm nay</div>
+            <div class="kpi-value">{{ stats.revenue_today|vnd }}</div>
+            <div class="kpi-sub">{{ stats.paid_today }} đơn đã thanh toán · Xem & xuất file →</div>
+        </div>
+    </a>
+    {% endif %}
+</section>
+
+<section class="grid">
+    {% if current_user.is_admin %}
+    <article class="card col-8">
+        <div class="card-header">
+            <div>
+                <h2>Doanh thu</h2>
+                <p class="muted small" id="chartSummary">Đơn đã thanh toán</p>
+            </div>
+            <div class="segmented" role="group" aria-label="Khoảng thời gian">
+                <button type="button" class="active" data-days="7">7 ngày</button>
+                <button type="button" data-days="14">14 ngày</button>
+                <button type="button" data-days="30">30 ngày</button>
+            </div>
+        </div>
+        <div class="chart-box"><canvas id="revenueChart" aria-label="Biểu đồ doanh thu theo ngày" role="img"></canvas></div>
+    </article>
+    {% endif %}
+
+    <article class="card {{ 'col-4' if current_user.is_admin else 'col-12' }}">
+        <div class="card-header">
+            <div>
+                <h2>Món bán chạy</h2>
+                <p class="muted small">30 ngày gần nhất</p>
+            </div>
+        </div>
+        {% if top_products %}
+        {% set max_qty = top_products[0].qty or 1 %}
+        <ol class="rank-list">
+            {% for p in top_products %}
+            <li>
+                <span class="rank-no">{{ loop.index }}</span>
+                <div>
+                    <div style="font-weight:600;">{{ p.name }}</div>
+                    <div class="rank-bar"><span style="width: {{ (p.qty / max_qty * 100)|round }}%"></span></div>
+                </div>
+                <div class="text-right">
+                    <div class="money">{{ p.qty }} ly</div>
+                    {% if current_user.is_admin %}<div class="muted small">{{ p.revenue|vnd }}</div>{% endif %}
+                </div>
+            </li>
+            {% endfor %}
+        </ol>
+        {% else %}
+        <div class="empty">{{ icon('coffee') }}Chưa có dữ liệu bán hàng.</div>
+        {% endif %}
+    </article>
+
+    <article class="card col-12">
+        <div class="card-header">
+            <div>
+                <h2>Đơn đang xử lý</h2>
+                <p class="muted small">Tự cập nhật khi có đơn mới hoặc thay đổi trạng thái</p>
+            </div>
+            <a class="btn btn-outline btn-sm" href="{{ url_for('order.orders', status='active') }}">Xem dạng bảng</a>
+        </div>
+        <div class="order-board" id="orderBoard">
+            {% for o in active_orders %}{{ order_card(o) }}{% endfor %}
+        </div>
+        <div class="empty {% if active_orders %}hidden{% endif %}" id="boardEmpty">{{ icon('check') }}Không có đơn nào đang chờ. Tuyệt vời!</div>
+    </article>
+</section>
+{% endblock %}
+
+{% block page_scripts %}
+<script src="{{ url_for('static', filename='vendor/chart.umd.min.js') }}"></script>
+<script>
+(function () {
+  var chart;
+  var currentRows = [];
+  var styles = getComputedStyle(document.documentElement);
+  var color = function (name) { return styles.getPropertyValue(name).trim(); };
+
+  function loadChart(days) {
+    Cafe.api("{{ url_for('admin.api_stats') }}?days=" + days).then(function (d) {
+      var rows = currentRows = d.revenue_by_day;
+      var total = rows.reduce(function (s, r) { return s + r.revenue; }, 0);
+      var orders = rows.reduce(function (s, r) { return s + r.orders; }, 0);
+      document.getElementById("chartSummary").textContent =
+        Cafe.vnd(total) + " từ " + orders + " đơn đã thanh toán trong " + days + " ngày";
+
+      var data = {
+        labels: rows.map(function (r) { return r.label; }),
+        datasets: [{
+          label: "Doanh thu",
+          data: rows.map(function (r) { return r.revenue; }),
+          backgroundColor: color("--chart-1"),
+          hoverBackgroundColor: color("--chart-1-strong"),
+          borderRadius: 6,
+          maxBarThickness: 36
+        }]
+      };
+      if (chart) { chart.data = data; chart.update(); return; }
+      if (!window.Chart) return;
+      chart = new Chart(document.getElementById("revenueChart"), {
+        type: "bar",
+        data: data,
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: {
+            legend: { display: false },
+            tooltip: {
+              callbacks: {
+                label: function (ctx) {
+                  var row = currentRows[ctx.dataIndex] || {};
+                  return Cafe.vnd(ctx.parsed.y) + " · " + (row.orders || 0) + " đơn";
+                }
+              }
+            }
+          },
+          scales: {
+            x: { grid: { display: false }, ticks: { color: color("--muted") } },
+            y: {
+              beginAtZero: true,
+              border: { display: false },
+              grid: { color: color("--border") },
+              ticks: {
+                color: color("--muted"),
+                callback: function (v) { return v >= 1e6 ? (v / 1e6) + "tr" : v >= 1e3 ? (v / 1e3) + "k" : v; }
+              }
+            }
+          }
+        }
+      });
+    }).catch(function (e) { Cafe.toast(e.message, "error"); });
+  }
+
+  var hasChart = !!document.getElementById("revenueChart");
+  document.querySelectorAll(".segmented button").forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      document.querySelectorAll(".segmented button").forEach(function (b) { b.classList.remove("active"); });
+      btn.classList.add("active");
+      loadChart(Number(btn.dataset.days));
+    });
+  });
+  if (hasChart) loadChart(7);
+
+  // Reload the live board when orders change (debounced full refresh keeps server-rendered markup consistent).
+  var timer;
+  function refreshBoard() {
+    clearTimeout(timer);
+    timer = setTimeout(function () {
+      fetch(window.location.href, { headers: { Accept: "text/html" } })
+        .then(function (r) { return r.text(); })
+        .then(function (html) {
+          var doc = new DOMParser().parseFromString(html, "text/html");
+          var board = doc.getElementById("orderBoard");
+          if (!board) return;
+          var known = {};
+          document.querySelectorAll("#orderBoard [data-order-id]").forEach(function (el) { known[el.dataset.orderId] = true; });
+          document.getElementById("orderBoard").innerHTML = board.innerHTML;
+          document.querySelectorAll("#orderBoard [data-order-id]").forEach(function (el) {
+            if (!known[el.dataset.orderId]) el.classList.add("flash");
+          });
+          document.getElementById("boardEmpty").classList.toggle("hidden", board.children.length > 0);
+          document.getElementById("kpiActive").textContent = board.children.length;
+        });
+    }, 300);
+  }
+  if (window.staffSocket) {
+    window.staffSocket.on("order_created", refreshBoard);
+    window.staffSocket.on("order_updated", refreshBoard);
+    window.staffSocket.on("order_added", refreshBoard);
+  }
+  document.addEventListener("socket:reconnected", refreshBoard);
+  document.addEventListener("orders:changed", refreshBoard);  // polling fallback
+})();
+</script>
+{% endblock %}

@@ -1,0 +1,75 @@
+{% extends "base.html" %}
+
+{% block body %}
+<header class="site-header">
+    <div class="inner">
+        <a class="brand" href="{{ url_for('public.home') }}">
+            <span class="brand-mark">{{ icon('coffee') }}</span>{{ cafe_name }}
+        </a>
+        <nav class="site-nav" aria-label="Điều hướng">
+            <a class="hide-sm" href="{{ url_for('public.home') }}">Trang chủ</a>
+            <a href="{{ url_for('customer.menu') }}">Thực đơn</a>
+            <a href="#" id="myOrdersLink" class="hidden">Đơn của tôi</a>
+            {% if current_user %}
+            <a class="btn btn-outline btn-sm" href="{{ url_for('admin.dashboard') }}">Quản lý</a>
+            {% else %}
+            <a class="btn btn-outline btn-sm hide-sm" href="{{ url_for('auth.login') }}">Nhân viên</a>
+            {% endif %}
+        </nav>
+    </div>
+</header>
+<div class="sidebar-backdrop"></div>
+
+{% block content %}{% endblock %}
+
+<footer class="site-footer">
+    <div class="inner">
+        <div>© {{ cafe_name }} · Gọi món nhanh tại bàn</div>
+        <div class="row">
+            {% if cafe_address %}<span class="row">{{ icon('pin') }} {{ cafe_address }}</span>{% endif %}
+            {% if cafe_phone %}<span class="row">{{ icon('phone') }} {{ cafe_phone }}</span>{% endif %}
+        </div>
+    </div>
+</footer>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  // "Đơn của tôi": hidden by default. Shown only while this device has an order that is still running
+  // (not paid / cancelled / merged) and was placed in the last few hours – a new visit starts clean.
+  (function () {
+    var link = document.getElementById("myOrdersLink");
+    if (!link) return;
+    var MAX_AGE_MS = 12 * 60 * 60 * 1000;
+    var ACTIVE = { pending: 1, preparing: 1, served: 1 };
+    var now = Date.now();
+
+    var recent = Cafe.storageGet("cafe.recentOrders", []);
+    if (!Array.isArray(recent)) recent = [];
+    recent = recent.filter(function (o) { return o && o.code && o.at && now - o.at < MAX_AGE_MS; });
+    Cafe.storageSet("cafe.recentOrders", recent);
+    if (!recent.length) return;
+
+    var checked = {};
+    var stillOpen = [];
+    var checks = recent.slice(0, 5).map(function (o) {
+      checked[o.code] = true;
+      return Cafe.api("/api/order/" + encodeURIComponent(o.code))
+        .then(function (d) { if (ACTIVE[d.status]) stillOpen.push(o); })
+        .catch(function () { /* deleted / unknown order: drop it */ });
+    });
+    Promise.all(checks).then(function () {
+      // Drop finished orders, but keep anything this page added meanwhile (e.g. the order being viewed).
+      var latest = Cafe.storageGet("cafe.recentOrders", []);
+      var added = (Array.isArray(latest) ? latest : []).filter(function (o) { return o && !checked[o.code]; });
+      Cafe.storageSet("cafe.recentOrders", added.concat(stillOpen));
+      if (!stillOpen.length) return;
+      stillOpen.sort(function (a, b) { return b.at - a.at; });
+      link.href = "/order/" + encodeURIComponent(stillOpen[0].code);
+      link.textContent = "Đơn của tôi";
+      link.classList.remove("hidden");
+    });
+  })();
+</script>
+{% block page_scripts %}{% endblock %}
+{% endblock %}

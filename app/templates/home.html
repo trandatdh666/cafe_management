@@ -1,0 +1,74 @@
+{% extends "customer/layout.html" %}
+{% block title %}Trang chủ{% endblock %}
+
+{% block content %}
+<section class="hero">
+    <div class="inner">
+        <div>
+            <span class="badge badge-plain" style="margin-bottom:14px;">{{ icon('sparkles') }} Gọi món ngay tại bàn</span>
+            <h1>Cà phê ngon,<br><em>gọi món chỉ vài chạm.</em></h1>
+            <p class="lead">Xem thực đơn, chọn món, gửi đơn và theo dõi trạng thái pha chế trực tiếp trên điện thoại – không cần chờ nhân viên.</p>
+            <div class="row">
+                <a class="btn btn-primary btn-lg" href="{{ url_for('customer.menu') }}">Xem thực đơn {{ icon('arrow-right') }}</a>
+                <a class="btn btn-outline btn-lg" href="{{ url_for('auth.login') }}">Dành cho nhân viên</a>
+            </div>
+        </div>
+        <div class="hero-art" aria-hidden="true">☕</div>
+    </div>
+</section>
+
+{% if featured %}
+<section class="section">
+    <div class="inner">
+        <h2>Món được yêu thích</h2>
+        <p class="sub">Những món bán chạy nhất tại quán</p>
+        <div class="product-grid">
+            {% for p in featured %}
+            <article class="product-tile">
+                <div class="product-thumb" data-emoji-for="{{ p.category }}">☕</div>
+                <h3>{{ p.name }}</h3>
+                <p class="desc">{{ p.description }}</p>
+                <div class="foot">
+                    <span class="price">{{ p.price|vnd }}</span>
+                    {% if p.sold_qty %}<span class="muted small row" style="gap:4px;">{{ icon('flame') }} {{ p.sold_qty }} đã bán</span>{% endif %}
+                </div>
+            </article>
+            {% endfor %}
+        </div>
+        <p style="margin-top:20px;"><a class="btn btn-outline" href="{{ url_for('customer.menu') }}">Xem toàn bộ thực đơn {{ icon('arrow-right') }}</a></p>
+    </div>
+</section>
+{% endif %}
+
+<section class="section" style="padding-top:12px;">
+    <div class="inner">
+        <h2>Gọi món thật dễ</h2>
+        <p class="sub">Ba bước, không cần cài ứng dụng</p>
+        <div class="features">
+            <div class="card feature">
+                <div class="kpi-icon">{{ icon('bag') }}</div>
+                <h3>1. Chọn món</h3>
+                <p>Duyệt thực đơn theo nhóm{% if categories %} ({{ categories|join(', ') }}){% endif %}, hoặc hỏi trợ lý gợi ý món hợp khẩu vị.</p>
+            </div>
+            <div class="card feature">
+                <div class="kpi-icon">{{ icon('send') }}</div>
+                <h3>2. Gửi đơn</h3>
+                <p>Nhập số bàn, thêm ghi chú (ít đá, ít ngọt…) và gửi. Quầy pha chế nhận đơn ngay lập tức.</p>
+            </div>
+            <div class="card feature">
+                <div class="kpi-icon">{{ icon('clock') }}</div>
+                <h3>3. Theo dõi & chat</h3>
+                <p>Xem trạng thái đơn cập nhật theo thời gian thực và nhắn tin trực tiếp với nhân viên.</p>
+            </div>
+        </div>
+    </div>
+</section>
+{% endblock %}
+
+{% block page_scripts %}
+<script>
+  document.querySelectorAll("[data-emoji-for]").forEach(function (el) {
+    el.textContent = Cafe.categoryEmoji(el.dataset.emojiFor);
+  });
+</script>
+{% endblock %}

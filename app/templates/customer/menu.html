@@ -1,0 +1,276 @@
+{% extends "customer/layout.html" %}
+{% block title %}Thực đơn{% endblock %}
+
+{% block content %}
+<div class="menu-layout">
+    <section>
+        <div class="card assistant" style="margin-bottom:18px;">
+            <div class="row-between">
+                <div>
+                    <h2 class="row" style="gap:8px;">{{ icon('sparkles') }} Chưa biết uống gì?</h2>
+                    <p class="muted small" style="margin:4px 0 0;" id="assistantReply">Mô tả khẩu vị, ví dụ: “mát, ít ngọt”, “cần tỉnh táo”, “béo béo”…</p>
+                </div>
+            </div>
+            <form class="row" id="assistantForm" style="margin-top:12px;flex-wrap:nowrap;">
+                <input id="assistantInput" maxlength="200" placeholder="Bạn muốn uống gì hôm nay?" aria-label="Mô tả khẩu vị">
+                <button class="btn btn-primary" type="submit" data-no-lock="1">Gợi ý</button>
+            </form>
+            <div class="suggestions" id="suggestions"></div>
+        </div>
+
+        <div class="menu-toolbar">
+            <div class="input-icon">
+                {{ icon('search') }}
+                <input id="menuSearch" type="search" placeholder="Tìm món…" aria-label="Tìm món">
+            </div>
+            <div class="chips" id="menuCategories">
+                <button type="button" class="chip active" data-category="">Tất cả</button>
+                {% for c in categories %}<button type="button" class="chip" data-category="{{ c }}">{{ c }}</button>{% endfor %}
+            </div>
+        </div>
+
+        <div id="menuSections">
+            {% for c in categories %}
+            <section class="menu-section" data-category="{{ c }}">
+                <h2 class="category-title"><span data-emoji-for="{{ c }}"></span>{{ c }}</h2>
+                <div class="product-grid">
+                    {% for p in products if (p.category or 'Khác') == c %}
+                    <article class="product-tile {% if not p.is_available %}unavailable{% endif %}" data-id="{{ p.id }}" data-name="{{ p.name|lower }}">
+                        <span class="in-cart hidden"></span>
+                        <div class="product-thumb" data-emoji-for="{{ p.category }}"></div>
+                        <h3>{{ p.name }}</h3>
+                        {% if p.description %}<p class="desc">{{ p.description }}</p>{% endif %}
+                        <div class="foot">
+                            <span class="price">{{ p.price|vnd }}</span>
+                            {% if p.is_available %}
+                            <button class="btn btn-primary btn-sm btn-icon" type="button" data-add="{{ p.id }}" aria-label="Thêm {{ p.name }}">{{ icon('plus') }}</button>
+                            {% else %}
+                            <span class="badge badge-cancelled badge-plain">Tạm hết</span>
+                            {% endif %}
+                        </div>
+                    </article>
+                    {% endfor %}
+                </div>
+            </section>
+            {% else %}
+            <div class="empty">{{ icon('coffee') }}Thực đơn đang được cập nhật, bạn quay lại sau nhé.</div>
+            {% endfor %}
+            <div class="empty hidden" id="noResults">{{ icon('search') }}Không tìm thấy món phù hợp.</div>
+        </div>
+    </section>
+
+    <aside class="card cart-card" id="cartPanel" aria-label="Giỏ hàng">
+        <form id="orderForm" class="cart" action="{{ url_for('customer.create_order') }}" method="POST">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <div class="row-between" style="margin-bottom:12px;">
+                <h2 class="row" style="gap:8px;">{{ icon('bag') }} Đơn của bạn</h2>
+                <button class="btn btn-ghost btn-icon cart-close" type="button" id="cartClose" aria-label="Đóng giỏ hàng">{{ icon('x') }}</button>
+            </div>
+            <div class="cart-items" id="cartList"></div>
+            <div class="cart-total"><span>Tổng cộng</span><span class="money" id="cartTotal">0 ₫</span></div>
+            <div class="form-grid" style="grid-template-columns:110px 1fr;">
+                <div class="field">
+                    <label for="tableNo">Số bàn</label>
+                    <input id="tableNo" name="table" type="number" min="1" max="{{ table_count }}" value="{{ table }}" inputmode="numeric" required>
+                </div>
+                <div class="field">
+                    <label for="orderNote">Ghi chú cho cả đơn</label>
+                    <input id="orderNote" name="note" maxlength="255" placeholder="VD: mang ra cùng lúc…">
+                </div>
+            </div>
+            <div class="alert alert-info hidden" id="tableOpenNote" style="margin:0 0 10px;"></div>
+            <button class="btn btn-primary btn-lg btn-block" type="submit" id="orderSubmit" data-no-lock="1" disabled>Gửi đơn</button>
+            <p class="muted small" style="margin:10px 0 0;text-align:center;">Thanh toán tại quầy hoặc khi nhân viên mang hoá đơn.</p>
+        </form>
+
+        <hr style="border:0;border-top:1px solid var(--border);margin:18px 0;">
+        <details id="chatDetails">
+            <summary style="cursor:pointer;font-weight:600;" class="row">{{ icon('message') }} Nhắn tin cho quán</summary>
+            <div class="chat-box" id="custChat" style="min-height:140px;max-height:260px;margin-top:10px;border-radius:10px;">
+                <div class="bubble bubble-system">Nhập số bàn để bắt đầu trò chuyện.</div>
+            </div>
+            <form class="row" id="custChatForm" style="margin-top:8px;flex-wrap:nowrap;">
+                <input id="custChatInput" maxlength="500" placeholder="Cần thêm đá, giấy…" aria-label="Tin nhắn" autocomplete="off">
+                <button class="btn btn-primary btn-icon" type="submit" data-no-lock="1" aria-label="Gửi">{{ icon('send') }}</button>
+            </form>
+        </details>
+    </aside>
+</div>
+
+<button class="btn btn-primary btn-lg cart-fab" type="button" id="cartFab">
+    <span class="row" style="gap:8px;">{{ icon('bag') }} <span id="fabCount">0 món</span></span>
+    <span id="fabTotal">0 ₫</span>
+</button>
+{% endblock %}
+
+{% block page_scripts %}
+<script src="{{ url_for('static', filename='vendor/socket.io.min.js') }}"></script>
+<script>
+(function () {
+  var products = {{ products|tojson }};
+  var cart = new Cafe.Cart({ products: products, storageKey: "cafe.cart" });
+  var listEl = document.getElementById("cartList");
+  var tableInput = document.getElementById("tableNo");
+  var activeCategory = "";
+
+  // Remember the table number (e.g. from a QR code ?table=5).
+  if (!tableInput.value) tableInput.value = Cafe.storageGet("cafe.table", "") || "";
+  else Cafe.storageSet("cafe.table", tableInput.value);
+
+  document.querySelectorAll("[data-emoji-for]").forEach(function (el) {
+    el.textContent = Cafe.categoryEmoji(el.dataset.emojiFor) + (el.tagName === "SPAN" ? " " : "");
+  });
+
+  /* ---------- cart ---------- */
+  document.addEventListener("click", function (ev) {
+    var add = ev.target.closest("[data-add]");
+    if (add) {
+      cart.add(add.dataset.add, 1);
+      add.animate && add.animate([{ transform: "scale(1.25)" }, { transform: "scale(1)" }], { duration: 200 });
+    }
+  });
+  Cafe.bindCartList(cart, listEl);
+  cart.onChange(function () {
+    Cafe.renderCartList(cart, listEl, '<div class="empty small">Giỏ hàng trống. Bấm <strong>+</strong> để thêm món.</div>');
+    var total = Cafe.vnd(cart.total());
+    var count = cart.count();
+    document.getElementById("cartTotal").textContent = total;
+    document.getElementById("fabTotal").textContent = total;
+    document.getElementById("fabCount").textContent = count + " món";
+    document.getElementById("cartFab").classList.toggle("has-items", count > 0);
+    document.getElementById("orderSubmit").disabled = count === 0;
+    document.querySelectorAll(".product-tile[data-id]").forEach(function (tile) {
+      var qty = cart.qtyOf(tile.dataset.id);
+      var badge = tile.querySelector(".in-cart");
+      badge.textContent = qty;
+      badge.classList.toggle("hidden", !qty);
+    });
+    if (!count) document.body.classList.remove("cart-open");
+  });
+
+  // If THIS device already has a running order at the table, new items are added to it.
+  // Orders of previous customers at the same table are never shown or joined.
+  var submitText = "Gửi đơn";
+  function myOrderCodes() {
+    var recent = Cafe.storageGet("cafe.recentOrders", []) || [];
+    return recent.filter(function (o) { return o && o.code; }).map(function (o) { return o.code; }).slice(0, 10);
+  }
+  function checkTableOpen() {
+    var t = Number(tableInput.value);
+    var note = document.getElementById("tableOpenNote");
+    if (!t) { note.classList.add("hidden"); submitText = "Gửi đơn"; document.getElementById("orderSubmit").textContent = submitText; return; }
+    var codes = myOrderCodes();
+    if (!codes.length) { note.classList.add("hidden"); submitText = "Gửi đơn"; document.getElementById("orderSubmit").textContent = submitText; return; }
+    Cafe.api("/api/table/" + t + "/open?codes=" + encodeURIComponent(codes.join(","))).then(function (d) {
+      if (Number(tableInput.value) !== t) return;
+      if (d.open) {
+        note.innerHTML = "Bạn đang có <a href=\"/order/" + encodeURIComponent(d.code) + "\">đơn ở bàn " + t + "</a> (" +
+          d.item_count + " món, " + Cafe.esc(d.status_label) + "). Món bạn chọn sẽ được <strong>thêm vào đơn này</strong>.";
+        note.classList.remove("hidden");
+        submitText = "Gọi thêm món";
+      } else {
+        note.classList.add("hidden");
+        submitText = "Gửi đơn";
+      }
+      document.getElementById("orderSubmit").textContent = submitText;
+    }).catch(function () {});
+  }
+  tableInput.addEventListener("change", checkTableOpen);
+  checkTableOpen();
+
+  document.getElementById("cartFab").addEventListener("click", function () { document.body.classList.add("cart-open"); });
+  document.getElementById("cartClose").addEventListener("click", function () { document.body.classList.remove("cart-open"); });
+
+  document.getElementById("orderForm").addEventListener("submit", function (ev) {
+    ev.preventDefault();
+    var btn = document.getElementById("orderSubmit");
+    btn.disabled = true;
+    btn.textContent = "Đang gửi…";
+    Cafe.api("{{ url_for('customer.create_order') }}", {
+      method: "POST",
+      body: {
+        table: tableInput.value,
+        note: document.getElementById("orderNote").value,
+        my_orders: myOrderCodes(),
+        items: cart.entries().map(function (e) { return { product_id: e.id, quantity: e.qty, note: e.note }; })
+      }
+    }).then(function (d) {
+      Cafe.storageSet("cafe.table", tableInput.value);
+      var recent = (Cafe.storageGet("cafe.recentOrders", []) || []).filter(function (o) { return o && o.code !== d.order.code; });
+      recent.unshift({ code: d.order.code, id: d.order.id, at: Date.now() });
+      Cafe.storageSet("cafe.recentOrders", recent.slice(0, 10));
+      cart.clear();
+      window.location.href = d.url;
+    }).catch(function (e) {
+      Cafe.toast(e.message, "error");
+      btn.disabled = false;
+      btn.textContent = submitText;
+    });
+  });
+
+  /* ---------- search & filter ---------- */
+  function applyFilter() {
+    var term = document.getElementById("menuSearch").value.trim().toLowerCase();
+    var any = false;
+    document.querySelectorAll(".menu-section").forEach(function (section) {
+      var visible = 0;
+      if (!activeCategory || section.dataset.category === activeCategory) {
+        section.querySelectorAll(".product-tile").forEach(function (tile) {
+          var ok = !term || tile.dataset.name.indexOf(term) !== -1;
+          tile.classList.toggle("hidden", !ok);
+          if (ok) visible++;
+        });
+      }
+      section.classList.toggle("hidden", visible === 0);
+      if (visible) any = true;
+    });
+    document.getElementById("noResults").classList.toggle("hidden", any);
+  }
+  document.getElementById("menuSearch").addEventListener("input", applyFilter);
+  document.getElementById("menuCategories").addEventListener("click", function (ev) {
+    var chip = ev.target.closest(".chip");
+    if (!chip) return;
+    document.querySelectorAll("#menuCategories .chip").forEach(function (c) { c.classList.remove("active"); });
+    chip.classList.add("active");
+    activeCategory = chip.dataset.category;
+    applyFilter();
+  });
+
+  /* ---------- assistant ---------- */
+  function renderSuggestions(d) {
+    document.getElementById("assistantReply").textContent = d.reply;
+    document.getElementById("suggestions").innerHTML = (d.items || []).map(function (item) {
+      return '<span class="suggestion">' + Cafe.esc(item.name) + ' · <strong>' + Cafe.vnd(item.price) + '</strong>' +
+        '<button class="btn btn-primary btn-sm" type="button" data-add="' + item.id + '">+ Thêm</button></span>';
+    }).join("");
+  }
+  Cafe.api("{{ url_for('customer.recommend') }}").then(renderSuggestions).catch(function () {});
+  document.getElementById("assistantForm").addEventListener("submit", function (ev) {
+    ev.preventDefault();
+    Cafe.api("{{ url_for('customer.recommend') }}", {
+      method: "POST", body: { message: document.getElementById("assistantInput").value }
+    }).then(renderSuggestions).catch(function (e) { Cafe.toast(e.message, "error"); });
+  });
+
+  /* ---------- chat ---------- */
+  // Chat works over plain HTTP; the socket (if it connects) only makes replies appear instantly.
+  var socket = window.io ? io() : null;
+  var chat = Cafe.mountTableChat({
+    socket: socket,
+    box: document.getElementById("custChat"),
+    form: document.getElementById("custChatForm"),
+    input: document.getElementById("custChatInput"),
+    getTable: function () { return tableInput.value; },
+    onStaffMessage: function (m) {
+      document.getElementById("chatDetails").open = true;
+      Cafe.beep();
+      Cafe.toast("Quán: " + m.message, "info");
+    }
+  });
+  tableInput.addEventListener("change", function () {
+    Cafe.storageSet("cafe.table", tableInput.value);
+    chat.join();
+  });
+})();
+</script>
+{% endblock %}

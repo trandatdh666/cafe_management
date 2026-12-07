@@ -1,0 +1,105 @@
+{% extends "staff/layout.html" %}
+{% set nav = 'users' %}
+{% block title %}Tài khoản{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <h1>Tài khoản đăng nhập</h1>
+        <p>Quản trị viên quản lý thực đơn, nhân viên và tài khoản; nhân viên chỉ gọi món, xử lý đơn và chat.</p>
+    </div>
+    <div class="page-actions">
+        <button class="btn btn-primary" type="button" data-dialog-open="addUser">{{ icon('plus') }} Tạo tài khoản</button>
+    </div>
+</div>
+
+<div class="card card-flush">
+    <div class="table-wrap">
+        <table>
+            <thead>
+                <tr><th>Tài khoản</th><th>Vai trò</th><th>Trạng thái</th><th>Ngày tạo</th><th class="text-right">Thao tác</th></tr>
+            </thead>
+            <tbody>
+                {% for u in users %}
+                <tr>
+                    <td>
+                        <div class="row" style="gap:10px;flex-wrap:nowrap;">
+                            <span class="avatar">{{ u.display_name[:1]|upper }}</span>
+                            <div><strong>{{ u.username }}</strong>{% if u.id == current_user.id %} <span class="muted small">(bạn)</span>{% endif %}
+                            <div class="muted small">{{ u.full_name or '' }}</div></div>
+                        </div>
+                    </td>
+                    <td><span class="badge badge-plain {{ 'badge-served' if u.is_admin }}">{{ u.role_label }}</span></td>
+                    <td><span class="badge {{ 'badge-paid' if u.is_active else 'badge-cancelled' }}">{{ 'Hoạt động' if u.is_active else 'Đã khoá' }}</span></td>
+                    <td class="muted">{{ u.created_at|dt('%d/%m/%Y') }}</td>
+                    <td class="actions">
+                        <button class="btn btn-outline btn-sm" type="button" data-dialog-open="user{{ u.id }}">{{ icon('edit') }} Sửa</button>
+                        <dialog id="user{{ u.id }}" style="text-align:left;white-space:normal;">
+                            <form action="{{ url_for('admin.update_user', id=u.id) }}" method="POST">
+                                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                                <div class="dialog-head"><h2>Tài khoản {{ u.username }}</h2><button class="btn btn-ghost btn-icon" type="button" data-dialog-close aria-label="Đóng">{{ icon('x') }}</button></div>
+                                <div class="dialog-body">
+                                    <div class="field">
+                                        <label for="fn{{ u.id }}">Tên hiển thị</label>
+                                        <input id="fn{{ u.id }}" name="full_name" maxlength="100" value="{{ u.full_name or '' }}">
+                                    </div>
+                                    <div class="field">
+                                        <label for="role{{ u.id }}">Vai trò</label>
+                                        <select id="role{{ u.id }}" name="role">
+                                            {% for key, label in roles.items() %}<option value="{{ key }}" {% if u.role == key %}selected{% endif %}>{{ label }}</option>{% endfor %}
+                                        </select>
+                                    </div>
+                                    <div class="field">
+                                        <label for="pw{{ u.id }}">Đặt lại mật khẩu</label>
+                                        <input id="pw{{ u.id }}" name="password" type="password" minlength="6" autocomplete="new-password" placeholder="Để trống nếu không đổi">
+                                    </div>
+                                    <label class="check"><input type="checkbox" name="is_active" value="1" {% if u.is_active %}checked{% endif %}> Cho phép đăng nhập</label>
+                                </div>
+                                <div class="dialog-foot">
+                                    <button class="btn btn-outline" type="button" data-dialog-close>Huỷ</button>
+                                    <button class="btn btn-primary" type="submit">Lưu</button>
+                                </div>
+                            </form>
+                        </dialog>
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<dialog id="addUser">
+    <form action="{{ url_for('admin.add_user') }}" method="POST">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <div class="dialog-head"><h2>Tạo tài khoản</h2><button class="btn btn-ghost btn-icon" type="button" data-dialog-close aria-label="Đóng">{{ icon('x') }}</button></div>
+        <div class="dialog-body">
+            <div class="form-grid">
+                <div class="field">
+                    <label for="newUsername">Tên đăng nhập</label>
+                    <input id="newUsername" name="username" maxlength="50" pattern="[A-Za-z0-9._]+" autocomplete="off" required>
+                </div>
+                <div class="field">
+                    <label for="newRole">Vai trò</label>
+                    <select id="newRole" name="role">
+                        {% for key, label in roles.items() %}<option value="{{ key }}" {% if key == 'staff' %}selected{% endif %}>{{ label }}</option>{% endfor %}
+                    </select>
+                </div>
+            </div>
+            <div class="field">
+                <label for="newFullName">Tên hiển thị</label>
+                <input id="newFullName" name="full_name" maxlength="100">
+            </div>
+            <div class="field">
+                <label for="newPassword">Mật khẩu</label>
+                <input id="newPassword" name="password" type="password" minlength="6" autocomplete="new-password" required>
+                <span class="hint">Tối thiểu 6 ký tự</span>
+            </div>
+        </div>
+        <div class="dialog-foot">
+            <button class="btn btn-outline" type="button" data-dialog-close>Huỷ</button>
+            <button class="btn btn-primary" type="submit">Tạo</button>
+        </div>
+    </form>
+</dialog>
+{% endblock %}

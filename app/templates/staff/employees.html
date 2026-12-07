@@ -1,0 +1,108 @@
+{% extends "staff/layout.html" %}
+{% set nav = 'employees' %}
+{% block title %}Nhân viên{% endblock %}
+
+{% macro employee_fields(prefix, e=None) -%}
+<div class="field">
+    <label for="{{ prefix }}Name">Họ tên</label>
+    <input id="{{ prefix }}Name" name="name" maxlength="100" value="{{ e.name if e else '' }}" required>
+</div>
+<div class="form-grid">
+    <div class="field">
+        <label for="{{ prefix }}Role">Vị trí</label>
+        <input id="{{ prefix }}Role" name="role" list="roleList" maxlength="50" value="{{ e.role if e else '' }}" required>
+    </div>
+    <div class="field">
+        <label for="{{ prefix }}Phone">Số điện thoại</label>
+        <input id="{{ prefix }}Phone" name="phone" type="tel" maxlength="20" value="{{ e.phone or '' if e else '' }}">
+    </div>
+</div>
+<div class="field">
+    <label for="{{ prefix }}Salary">Lương tháng (₫)</label>
+    <input id="{{ prefix }}Salary" name="salary" type="number" min="0" step="100000" value="{{ e.salary|int if e else '' }}" required>
+</div>
+{%- endmacro %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <h1>Nhân viên</h1>
+        <p>Tổng quỹ lương: <strong>{{ total_salary|vnd }}</strong> / tháng</p>
+    </div>
+    <div class="page-actions">
+        <button class="btn btn-primary" type="button" data-dialog-open="addEmployee">{{ icon('plus') }} Thêm nhân viên</button>
+    </div>
+</div>
+
+<datalist id="roleList">
+    <option value="Quản lý"><option value="Thu ngân"><option value="Pha chế"><option value="Phục vụ"><option value="Bảo vệ">
+</datalist>
+
+<form class="card filters" method="GET" style="margin-bottom:18px;">
+    <div class="field" style="flex:2 1 240px;">
+        <label for="q">Tìm kiếm</label>
+        <div class="input-icon">{{ icon('search') }}<input id="q" name="q" type="search" value="{{ q }}" placeholder="Tên hoặc vị trí…"></div>
+    </div>
+    <div class="actions">
+        <button class="btn btn-primary" type="submit" data-no-lock="1">Tìm</button>
+        {% if q %}<a class="btn btn-outline" href="{{ url_for('admin.employees') }}">Bỏ lọc</a>{% endif %}
+    </div>
+</form>
+
+<div class="card card-flush">
+    <div class="table-wrap">
+        <table>
+            <thead>
+                <tr><th>Họ tên</th><th>Vị trí</th><th>Điện thoại</th><th class="text-right">Lương</th><th class="text-right">Thao tác</th></tr>
+            </thead>
+            <tbody>
+                {% for e in data %}
+                <tr>
+                    <td>
+                        <div class="row" style="gap:10px;flex-wrap:nowrap;">
+                            <span class="avatar">{{ e.name.split()[-1][:1]|upper if e.name else '?' }}</span>
+                            <strong>{{ e.name }}</strong>
+                        </div>
+                    </td>
+                    <td><span class="badge badge-plain">{{ e.role }}</span></td>
+                    <td>{% if e.phone %}<a href="tel:{{ e.phone|replace(' ', '') }}">{{ e.phone }}</a>{% else %}<span class="muted">—</span>{% endif %}</td>
+                    <td class="text-right money">{{ e.salary|vnd }}</td>
+                    <td class="actions">
+                        <button class="btn btn-outline btn-sm" type="button" data-dialog-open="emp{{ e.id }}">{{ icon('edit') }} Sửa</button>
+                        <form action="{{ url_for('admin.delete_employee', id=e.id) }}" method="POST" data-confirm="Xoá nhân viên {{ e.name }}?">
+                            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                            <button class="btn btn-danger btn-sm btn-icon" type="submit" aria-label="Xoá {{ e.name }}">{{ icon('trash') }}</button>
+                        </form>
+                        <dialog id="emp{{ e.id }}" style="text-align:left;white-space:normal;">
+                            <form action="{{ url_for('admin.update_employee', id=e.id) }}" method="POST">
+                                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                                <div class="dialog-head"><h2>Sửa nhân viên</h2><button class="btn btn-ghost btn-icon" type="button" data-dialog-close aria-label="Đóng">{{ icon('x') }}</button></div>
+                                <div class="dialog-body">{{ employee_fields('e' ~ e.id, e) }}</div>
+                                <div class="dialog-foot">
+                                    <button class="btn btn-outline" type="button" data-dialog-close>Huỷ</button>
+                                    <button class="btn btn-primary" type="submit">Lưu</button>
+                                </div>
+                            </form>
+                        </dialog>
+                    </td>
+                </tr>
+                {% else %}
+                <tr><td colspan="5"><div class="empty">{{ icon('users') }}Chưa có nhân viên nào.</div></td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<dialog id="addEmployee">
+    <form action="{{ url_for('admin.add_employee') }}" method="POST">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <div class="dialog-head"><h2>Thêm nhân viên</h2><button class="btn btn-ghost btn-icon" type="button" data-dialog-close aria-label="Đóng">{{ icon('x') }}</button></div>
+        <div class="dialog-body">{{ employee_fields('new') }}</div>
+        <div class="dialog-foot">
+            <button class="btn btn-outline" type="button" data-dialog-close>Huỷ</button>
+            <button class="btn btn-primary" type="submit">Thêm</button>
+        </div>
+    </form>
+</dialog>
+{% endblock %}

@@ -1,0 +1,130 @@
+{% extends "staff/layout.html" %}
+{% set nav = 'products' %}
+{% block title %}Thực đơn{% endblock %}
+
+{% macro product_fields(prefix, p=None) -%}
+<div class="field">
+    <label for="{{ prefix }}Name">Tên món</label>
+    <input id="{{ prefix }}Name" name="name" maxlength="100" value="{{ p.name if p else '' }}" required>
+</div>
+<div class="form-grid">
+    <div class="field">
+        <label for="{{ prefix }}Category">Nhóm</label>
+        <input id="{{ prefix }}Category" name="category" list="categoryList" maxlength="50" value="{{ p.category if p else '' }}" placeholder="Cà phê, Trà…" required>
+    </div>
+    <div class="field">
+        <label for="{{ prefix }}Price">Giá (₫)</label>
+        <input id="{{ prefix }}Price" name="price" type="number" min="1000" step="1000" value="{{ p.price|int if p else '' }}" required>
+    </div>
+</div>
+<div class="field">
+    <label for="{{ prefix }}Desc">Mô tả</label>
+    <textarea id="{{ prefix }}Desc" name="description" maxlength="255" placeholder="Hương vị, thành phần…">{{ p.description or '' if p else '' }}</textarea>
+</div>
+<label class="check"><input type="checkbox" name="is_available" value="1" {% if not p or p.is_available %}checked{% endif %}> Đang bán</label>
+{%- endmacro %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <h1>Thực đơn</h1>
+        <p>{{ products|length }} món{% if q or selected_category %} phù hợp bộ lọc{% endif %}</p>
+    </div>
+    <div class="page-actions">
+        <button class="btn btn-primary" type="button" data-dialog-open="addProduct">{{ icon('plus') }} Thêm món</button>
+    </div>
+</div>
+
+<datalist id="categoryList">
+    {% for c in categories %}<option value="{{ c }}">{% endfor %}
+</datalist>
+
+<form class="card filters" method="GET" style="margin-bottom:18px;">
+    <div class="field" style="flex:2 1 220px;">
+        <label for="q">Tìm kiếm</label>
+        <div class="input-icon">{{ icon('search') }}<input id="q" name="q" type="search" value="{{ q }}" placeholder="Tên món…"></div>
+    </div>
+    <div class="field">
+        <label for="cat">Nhóm</label>
+        <select id="cat" name="category">
+            <option value="">Tất cả</option>
+            {% for c in categories %}<option {% if c == selected_category %}selected{% endif %}>{{ c }}</option>{% endfor %}
+        </select>
+    </div>
+    <div class="actions">
+        <button class="btn btn-primary" type="submit" data-no-lock="1">Lọc</button>
+        <a class="btn btn-outline" href="{{ url_for('admin.products') }}">Bỏ lọc</a>
+    </div>
+</form>
+
+<div class="card card-flush">
+    <div class="table-wrap">
+        <table>
+            <thead>
+                <tr>
+                    <th>Món</th>
+                    <th>Nhóm</th>
+                    <th class="text-right">Giá</th>
+                    <th class="text-right">Đã bán</th>
+                    <th>Trạng thái</th>
+                    <th class="text-right">Thao tác</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for p in products %}
+                <tr>
+                    <td>
+                        <strong>{{ p.name }}</strong>
+                        {% if p.description %}<div class="muted small">{{ p.description }}</div>{% endif %}
+                    </td>
+                    <td>{{ p.category }}</td>
+                    <td class="text-right money">{{ p.price|vnd }}</td>
+                    <td class="text-right">{{ sold.get(p.id, 0) }}</td>
+                    <td>
+                        <form action="{{ url_for('admin.toggle_product', id=p.id) }}" method="POST">
+                            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                            <button class="badge {{ 'badge-paid' if p.is_available else 'badge-cancelled' }}" style="border:0;cursor:pointer;" type="submit" title="Bấm để đổi trạng thái">
+                                {{ 'Đang bán' if p.is_available else 'Tạm hết' }}
+                            </button>
+                        </form>
+                    </td>
+                    <td class="actions">
+                        <button class="btn btn-outline btn-sm" type="button" data-dialog-open="edit{{ p.id }}">{{ icon('edit') }} Sửa</button>
+                        <form action="{{ url_for('admin.delete_product', id=p.id) }}" method="POST" data-confirm="Xoá món “{{ p.name }}”?">
+                            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                            <button class="btn btn-danger btn-sm btn-icon" type="submit" aria-label="Xoá {{ p.name }}">{{ icon('trash') }}</button>
+                        </form>
+
+                        <dialog id="edit{{ p.id }}" style="text-align:left;white-space:normal;">
+                            <form action="{{ url_for('admin.update_product', id=p.id) }}" method="POST">
+                                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                                <div class="dialog-head"><h2>Sửa món</h2><button class="btn btn-ghost btn-icon" type="button" data-dialog-close aria-label="Đóng">{{ icon('x') }}</button></div>
+                                <div class="dialog-body">{{ product_fields('e' ~ p.id, p) }}</div>
+                                <div class="dialog-foot">
+                                    <button class="btn btn-outline" type="button" data-dialog-close>Huỷ</button>
+                                    <button class="btn btn-primary" type="submit">Lưu</button>
+                                </div>
+                            </form>
+                        </dialog>
+                    </td>
+                </tr>
+                {% else %}
+                <tr><td colspan="6"><div class="empty">{{ icon('package') }}Không có món nào.</div></td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<dialog id="addProduct">
+    <form action="{{ url_for('admin.add_product') }}" method="POST">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <div class="dialog-head"><h2>Thêm món mới</h2><button class="btn btn-ghost btn-icon" type="button" data-dialog-close aria-label="Đóng">{{ icon('x') }}</button></div>
+        <div class="dialog-body">{{ product_fields('new') }}</div>
+        <div class="dialog-foot">
+            <button class="btn btn-outline" type="button" data-dialog-close>Huỷ</button>
+            <button class="btn btn-primary" type="submit">Thêm món</button>
+        </div>
+    </form>
+</dialog>
+{% endblock %}

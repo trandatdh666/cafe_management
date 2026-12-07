@@ -1,0 +1,91 @@
+{% extends "staff/layout.html" %}
+{% set nav = 'qr' %}
+{% block title %}Mã QR bàn{% endblock %}
+
+{% block head %}
+<style>
+    .qr-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 16px; }
+    .qr-card { text-align: center; padding: 18px 16px 14px; display: flex; flex-direction: column; align-items: center; gap: 6px; }
+    .qr-card .cafe { font-weight: 700; font-size: 0.95rem; }
+    .qr-card .table-no { font-size: 1.7rem; font-weight: 800; color: var(--primary); line-height: 1.1; }
+    .qr-card .qr-box { background: #fff; padding: 8px; border-radius: 10px; width: 100%; max-width: 190px; }
+    .qr-svg { display: block; width: 100%; height: auto; }
+    .qr-svg path { fill: #000; }
+    .qr-card .hint { font-size: 0.85rem; font-weight: 600; }
+    .qr-card .url { font-size: 0.7rem; color: var(--muted); word-break: break-all; }
+    .qr-card .actions { display: flex; gap: 6px; margin-top: 4px; }
+    .base-form { display: flex; gap: 8px; flex-wrap: wrap; align-items: flex-end; }
+    .base-form .field { flex: 1 1 280px; margin: 0; }
+
+    @media print {
+        @page { size: A4; margin: 10mm; }
+        body { background: #fff !important; color: #000 !important; }
+        .no-print, .page-header, .sidebar, .topbar, .toast-stack, .conn-banner { display: none !important; }
+        .content { padding: 0 !important; max-width: none !important; }
+        .qr-grid { grid-template-columns: repeat(3, 1fr); gap: 8mm; }
+        .qr-card {
+            border: 1px dashed #999 !important; box-shadow: none !important; background: #fff !important;
+            break-inside: avoid; page-break-inside: avoid; padding: 6mm 4mm;
+        }
+        .qr-card .table-no { color: #000 !important; }
+        .qr-card .url, .qr-card .hint, .qr-card .cafe { color: #000 !important; }
+        .qr-card .actions { display: none !important; }
+    }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <h1>Mã QR gọi món tại bàn</h1>
+        <p>In và dán mỗi mã lên đúng bàn. Khách quét bằng camera điện thoại → mở thực đơn với số bàn đã điền sẵn.</p>
+    </div>
+    <div class="page-actions">
+        {% if only %}<a class="btn btn-outline" href="{{ url_for('tables.qr_sheet', base=request.args.get('base')) }}">Xem tất cả bàn</a>{% endif %}
+        <button class="btn btn-primary" type="button" onclick="window.print()">{{ icon('printer') }} In {{ 'mã này' if only else 'tất cả' }}</button>
+    </div>
+</div>
+
+<div class="card no-print" style="margin-bottom:18px;">
+    <form class="base-form" method="GET">
+        {% if only %}<input type="hidden" name="table" value="{{ only }}">{% endif %}
+        <div class="field">
+            <label for="base">Địa chỉ trong mã QR</label>
+            <input id="base" name="base" value="{{ base }}" placeholder="http://192.168.1.17:5000">
+        </div>
+        <button class="btn btn-outline" type="submit" data-no-lock="1">Cập nhật mã</button>
+    </form>
+    <p class="small muted" style="margin:10px 0 0;">
+        {% if source == 'lan' %}
+            Đã tự dùng địa chỉ mạng LAN của máy chủ (vì bạn đang mở trang bằng 127.0.0.1/localhost – điện thoại không vào được địa chỉ đó).
+        {% elif source == 'config' %}
+            Lấy từ cấu hình <code>PUBLIC_BASE_URL</code>.
+        {% elif source == 'manual' %}
+            Đang dùng địa chỉ bạn vừa nhập.
+        {% elif source == 'local-only' %}
+            <strong style="color:var(--danger)">Không tìm thấy địa chỉ mạng LAN</strong> – kiểm tra máy đã kết nối Wi-Fi/mạng của quán.
+        {% else %}
+            Dùng địa chỉ bạn đang mở trang này.
+        {% endif %}
+        Điện thoại phải bắt <strong>cùng Wi-Fi</strong> với máy chạy server. Hãy quét thử một mã trước khi in hàng loạt.
+        Nên đặt IP tĩnh cho máy chủ (trong router) để mã đã in không bị sai khi IP thay đổi.
+    </p>
+</div>
+
+<div class="qr-grid">
+    {% for c in cards %}
+    <article class="card qr-card">
+        <div class="cafe">{{ cafe_name }}</div>
+        <div class="table-no">Bàn {{ c.table }}</div>
+        <div class="qr-box" aria-label="Mã QR gọi món bàn {{ c.table }}">{{ c.svg }}</div>
+        <div class="hint">📱 Quét mã để xem thực đơn & gọi món</div>
+        <div class="url">{{ c.url }}</div>
+        <div class="actions">
+            <a class="btn btn-outline btn-sm" href="{{ c.url }}" target="_blank" rel="noopener">Mở thử</a>
+            <a class="btn btn-outline btn-sm" href="{{ url_for('tables.qr_download', table_id=c.table, base=request.args.get('base')) }}">Tải SVG</a>
+            {% if not only %}<a class="btn btn-ghost btn-sm" href="{{ url_for('tables.qr_sheet', table=c.table, base=request.args.get('base')) }}">In riêng</a>{% endif %}
+        </div>
+    </article>
+    {% endfor %}
+</div>
+{% endblock %}

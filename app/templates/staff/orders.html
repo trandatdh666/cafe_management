@@ -1,0 +1,102 @@
+{% extends "staff/layout.html" %}
+{% set nav = 'orders' %}
+{% block title %}Đơn hàng{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <h1>Đơn hàng</h1>
+        <p>{{ pagination.total }} đơn phù hợp bộ lọc</p>
+    </div>
+    <div class="page-actions">
+        <a class="btn btn-primary" href="{{ url_for('order.new_order') }}">{{ icon('plus') }} Gọi món</a>
+    </div>
+</div>
+
+<form class="card filters" method="GET" style="margin-bottom:18px;">
+    <div class="field">
+        <label for="fStatus">Trạng thái</label>
+        <select id="fStatus" name="status">
+            <option value="">Tất cả</option>
+            <option value="active" {% if filters.status == 'active' %}selected{% endif %}>Đang xử lý</option>
+            {% for key, label in ORDER_STATUSES.items() %}
+            <option value="{{ key }}" {% if filters.status == key %}selected{% endif %}>{{ label }}</option>
+            {% endfor %}
+        </select>
+    </div>
+    <div class="field">
+        <label for="fTable">Bàn</label>
+        <input id="fTable" name="table" type="number" min="1" value="{{ filters.table }}">
+    </div>
+    <div class="field">
+        <label for="fFrom">Từ ngày</label>
+        <input id="fFrom" name="from" type="date" value="{{ filters['from'] }}">
+    </div>
+    <div class="field">
+        <label for="fTo">Đến ngày</label>
+        <input id="fTo" name="to" type="date" value="{{ filters.to }}">
+    </div>
+    <div class="actions">
+        <button class="btn btn-primary" type="submit" data-no-lock="1">{{ icon('search') }} Lọc</button>
+        <a class="btn btn-outline" href="{{ url_for('order.orders') }}">Bỏ lọc</a>
+    </div>
+</form>
+
+<div class="card card-flush">
+    <div class="table-wrap">
+        <table>
+            <thead>
+                <tr>
+                    <th>Mã</th>
+                    <th>Bàn</th>
+                    <th>Thời gian</th>
+                    <th>Món</th>
+                    <th class="text-right">Tổng tiền</th>
+                    <th>Trạng thái</th>
+                    <th class="text-right">Thao tác</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for o in pagination.items %}
+                <tr>
+                    <td><a href="{{ url_for('order.detail', id=o.id) }}"><strong>#{{ o.id }}</strong></a></td>
+                    <td>Bàn {{ o.table_id }}</td>
+                    <td class="nowrap">{{ o.created_at|dt }}</td>
+                    <td class="muted">{{ o.item_count }} món{% if o.source == 'customer' %} · khách tự gọi{% endif %}</td>
+                    <td class="text-right money">{{ o.total_price|vnd }}</td>
+                    <td><span class="badge badge-{{ o.status }}">{{ o.status_label }}</span></td>
+                    <td class="actions">
+                        {% if 'paid' in o.allowed_transitions() %}
+                        <form action="{{ url_for('order.pay', id=o.id) }}" method="POST" data-confirm="Xác nhận thanh toán đơn #{{ o.id }} ({{ o.total_price|vnd }})?">
+                            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                            <button class="btn btn-success btn-sm" type="submit">Thanh toán</button>
+                        </form>
+                        {% endif %}
+                        <a class="btn btn-outline btn-sm" href="{{ url_for('order.detail', id=o.id) }}">Chi tiết</a>
+                    </td>
+                </tr>
+                {% else %}
+                <tr><td colspan="7"><div class="empty">{{ icon('receipt') }}Không có đơn nào.</div></td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+
+    {% if pagination.pages > 1 %}
+    {% set args = request.args.to_dict() %}
+    <nav class="pagination" aria-label="Phân trang">
+        {% if pagination.has_prev %}
+        <a href="{{ url_for('order.orders', **dict(args, page=pagination.prev_num)) }}" aria-label="Trang trước">‹</a>
+        {% else %}<span class="disabled">‹</span>{% endif %}
+        {% for p in pagination.iter_pages(left_edge=1, right_edge=1, left_current=2, right_current=2) %}
+            {% if p is none %}<span class="disabled">…</span>
+            {% elif p == pagination.page %}<span class="current" aria-current="page">{{ p }}</span>
+            {% else %}<a href="{{ url_for('order.orders', **dict(args, page=p)) }}">{{ p }}</a>{% endif %}
+        {% endfor %}
+        {% if pagination.has_next %}
+        <a href="{{ url_for('order.orders', **dict(args, page=pagination.next_num)) }}" aria-label="Trang sau">›</a>
+        {% else %}<span class="disabled">›</span>{% endif %}
+    </nav>
+    {% endif %}
+</div>
+{% endblock %}

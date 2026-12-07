@@ -1,0 +1,165 @@
+{% extends "customer/layout.html" %}
+{% block title %}Đơn #{{ order.id }}{% endblock %}
+
+{% set steps = [('pending', 'Đã nhận đơn'), ('preparing', 'Đang pha chế'), ('served', 'Đã mang ra'), ('paid', 'Đã thanh toán')] %}
+{% set step_keys = steps|map(attribute=0)|list %}
+{% set current_index = step_keys.index(order.status) if order.status in step_keys else -1 %}
+{% set headlines = {
+    'pending': ('clock', 'Quán đã nhận đơn của bạn', 'Nhân viên sẽ xác nhận và bắt đầu pha chế trong giây lát.'),
+    'preparing': ('coffee', 'Đồ uống đang được pha chế', 'Vui lòng đợi một chút, món sẽ được mang ra bàn ngay.'),
+    'served': ('check', 'Món đã được mang ra', 'Chúc bạn ngon miệng! Thanh toán tại quầy hoặc gọi nhân viên.'),
+    'paid': ('check', 'Đã thanh toán', 'Cảm ơn bạn đã ghé quán, hẹn gặp lại!'),
+    'cancelled': ('x', 'Đơn đã bị huỷ', 'Bạn có thể đặt lại món từ thực đơn.'),
+    'merged': ('check', 'Đơn đã được gộp', 'Các món của đơn này đã được gộp vào hoá đơn chung của bàn. Hỏi nhân viên nếu cần kiểm tra.'),
+} %}
+{% set hl = headlines[order.status] %}
+
+{% block content %}
+<div class="narrow">
+    <div class="card status-hero" style="margin-bottom:18px;">
+        <div class="big-icon">{{ icon(hl[0]) }}</div>
+        <h1 style="font-size:1.4rem;">{{ hl[1] }}</h1>
+        <p class="muted">{{ hl[2] }}</p>
+        <p class="small muted" style="margin:0;">Đơn <strong>#{{ order.id }}</strong> · Bàn <strong>{{ order.table_id }}</strong> · {{ order.created_at|dt }}</p>
+        {% if order.status not in ('cancelled', 'merged') %}
+        <ol class="stepper" style="margin-top:22px;" aria-label="Tiến trình đơn">
+            {% for key, label in steps %}
+            <li class="{% if loop.index0 < current_index %}done{% elif loop.index0 == current_index %}current{% endif %}">{{ label }}</li>
+            {% endfor %}
+        </ol>
+        {% endif %}
+        <p class="small muted hidden" id="liveNote" style="margin:12px 0 0;">● Đang cập nhật trực tiếp</p>
+    </div>
+
+    <div class="card card-flush" style="margin-bottom:18px;">
+        <div class="card-header">
+            <h2>Chi tiết đơn</h2>
+            <span class="badge badge-{{ order.status }}">{{ order.status_label }}</span>
+        </div>
+        <form action="{{ url_for('customer.update_order', code=order.public_code) }}" method="POST">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <div class="table-wrap">
+                <table>
+                    <thead>
+                        <tr><th>Món</th><th class="text-right" style="width:110px;">SL</th><th class="text-right">Thành tiền</th></tr>
+                    </thead>
+                    <tbody>
+                        {% for d in order.details %}
+                        <tr>
+                            <td>
+                                {{ d.product_name }}<div class="muted small">{{ d.unit_price|vnd }}</div>
+                                {% if order.customer_can_modify %}
+                                <input name="detail_note" value="{{ d.note or '' }}" maxlength="120" placeholder="Ghi chú (ít đá, ít ngọt…)"
+                                       style="margin-top:6px;min-height:32px;font-size:0.85rem;" aria-label="Ghi chú cho {{ d.product_name }}">
+                                {% elif d.note %}<div class="line-note">📝 {{ d.note }}</div>{% endif %}
+                            </td>
+                            <td class="text-right">
+                                {% if order.customer_can_modify %}
+                                <input type="hidden" name="detail_id" value="{{ d.id }}">
+                                <input type="number" name="quantity" min="0" max="99" value="{{ d.quantity }}" style="width:72px;" aria-label="Số lượng {{ d.product_name }}">
+                                {% else %}{{ d.quantity }}{% endif %}
+                            </td>
+                            <td class="text-right money">{{ d.line_total|vnd }}</td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                    <tfoot>
+                        <tr><td colspan="2">Tổng cộng</td><td class="text-right money">{{ order.total_price|vnd }}</td></tr>
+                    </tfoot>
+                </table>
+            </div>
+            {% if order.customer_can_modify %}
+            <div style="padding:14px 20px 0;">
+                <div class="field" style="margin:0;">
+                    <label for="custOrderNote">Ghi chú cho cả đơn</label>
+                    <textarea id="custOrderNote" name="note" maxlength="255" rows="2" placeholder="VD: mang ra cùng lúc, dị ứng đậu phộng…">{{ order.note or '' }}</textarea>
+                </div>
+            </div>
+            {% elif order.note %}<div style="padding:0 20px;"><div class="alert alert-info" style="margin:14px 0 0;">Ghi chú: {{ order.note }}</div></div>{% endif %}
+            {% if order.customer_can_modify %}
+            <div class="row" style="padding:16px 20px;">
+                <button class="btn btn-primary" type="submit">Lưu thay đổi</button>
+                <span class="muted small">Sửa số lượng (0 = bỏ món) và ghi chú. Chỉ sửa được khi quán chưa pha chế.</span>
+            </div>
+            {% endif %}
+        </form>
+    </div>
+
+    {% if order.is_editable and not order.customer_can_modify %}
+    <div class="alert alert-info">Đơn của bàn đã có {{ order.rounds }} lượt gọi món. Muốn bớt hoặc huỷ món, bạn nhắn tin cho quán ở khung bên dưới nhé.</div>
+    {% endif %}
+    <div class="row-between">
+        <a class="btn btn-outline" href="{{ url_for('customer.menu', table=order.table_id) }}">{{ icon('plus') }} Gọi thêm món</a>
+        {% if order.customer_can_modify %}
+        <form action="{{ url_for('customer.cancel_order', code=order.public_code) }}" method="POST" data-confirm="Bạn chắc chắn muốn huỷ đơn này?">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <button class="btn btn-danger" type="submit">Huỷ đơn</button>
+        </form>
+        {% endif %}
+    </div>
+    <div class="card" style="margin-top:18px;">
+        <h2 class="row" style="gap:8px;">{{ icon('message') }} Nhắn tin cho quán · Bàn {{ order.table_id }}</h2>
+        <div class="chat-box" id="custChat" style="min-height:140px;max-height:300px;margin-top:12px;border-radius:10px;">
+            <div class="bubble bubble-system">Đang kết nối…</div>
+        </div>
+        <form class="row" id="custChatForm" style="margin-top:8px;flex-wrap:nowrap;">
+            <input id="custChatInput" maxlength="500" placeholder="Cần thêm đá, giấy, gọi thanh toán…" aria-label="Tin nhắn" autocomplete="off">
+            <button class="btn btn-primary" type="submit" data-no-lock="1">{{ icon('send') }} Gửi</button>
+        </form>
+    </div>
+
+    <p class="muted small" style="margin-top:18px;">Lưu lại đường dẫn trang này để xem trạng thái đơn bất cứ lúc nào.</p>
+</div>
+{% endblock %}
+
+{% block page_scripts %}
+<script src="{{ url_for('static', filename='vendor/socket.io.min.js') }}"></script>
+<script>
+(function () {
+  var code = {{ order.public_code|tojson }};
+  var status = {{ order.status|tojson }};
+
+  // Remember only running orders for the "Đơn của tôi" link; finished ones are not re-added.
+  var recent = Cafe.storageGet("cafe.recentOrders", []) || [];
+  var running = status === "pending" || status === "preparing" || status === "served";
+  if (running && !recent.some(function (o) { return o && o.code === code; })) {
+    recent.unshift({ code: code, id: {{ order.id }}, at: Date.now() });
+    Cafe.storageSet("cafe.recentOrders", recent.slice(0, 10));
+  }
+
+  var socket = window.io ? io() : null;
+
+  Cafe.mountTableChat({
+    socket: socket,
+    box: document.getElementById("custChat"),
+    form: document.getElementById("custChatForm"),
+    input: document.getElementById("custChatInput"),
+    getTable: function () { return {{ order.table_id }}; },
+    onStaffMessage: function (m) { Cafe.beep(); Cafe.toast("Quán: " + m.message, "info"); }
+  });
+
+  if (status === "paid" || status === "cancelled" || status === "merged") return;
+
+  // Order status: check every few seconds (works without the socket) …
+  function checkStatus() {
+    Cafe.api("/api/order/" + encodeURIComponent(code)).then(function (o) {
+      if (o.status !== status) { Cafe.beep(); window.location.reload(); }
+    }).catch(function () {});
+  }
+  setInterval(checkStatus, 5000);
+  document.addEventListener("net:reconnected", checkStatus);
+
+  // … and instantly when the socket is connected.
+  if (!socket) return;
+  socket.on("connect", function () {
+    socket.emit("join_order", { code: code });
+    document.getElementById("liveNote").classList.remove("hidden");
+  });
+  socket.on("order_status", function (o) {
+    if (o.code !== code) return;
+    if (o.status !== status) Cafe.beep();
+    window.location.reload();
+  });
+})();
+</script>
+{% endblock %}

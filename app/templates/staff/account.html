@@ -1,0 +1,32 @@
+{% extends "staff/layout.html" %}
+{% set nav = 'account' %}
+{% block title %}Đổi mật khẩu{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <h1>Đổi mật khẩu</h1>
+        <p>Tài khoản: <strong>{{ current_user.username }}</strong> · {{ current_user.role_label }}</p>
+    </div>
+</div>
+
+<div class="card" style="max-width:480px;">
+    <form method="POST">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <div class="field">
+            <label for="cur">Mật khẩu hiện tại</label>
+            <input id="cur" name="current_password" type="password" autocomplete="current-password" required>
+        </div>
+        <div class="field">
+            <label for="new">Mật khẩu mới</label>
+            <input id="new" name="new_password" type="password" minlength="6" autocomplete="new-password" required>
+            <span class="hint">Tối thiểu 6 ký tự</span>
+        </div>
+        <div class="field">
+            <label for="confirm">Nhập lại mật khẩu mới</label>
+            <input id="confirm" name="confirm_password" type="password" minlength="6" autocomplete="new-password" required>
+        </div>
+        <button class="btn btn-primary" type="submit">Cập nhật mật khẩu</button>
+    </form>
+</div>
+{% endblock %}

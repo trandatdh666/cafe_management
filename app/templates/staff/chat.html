@@ -1,0 +1,220 @@
+{% extends "staff/layout.html" %}
+{% set nav = 'chat' %}
+{% block title %}Chat với bàn{% endblock %}
+{% block body_class %}page-chat{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <h1>Chat với bàn</h1>
+        <p>Mỗi khách là một cuộc trò chuyện riêng – khách mới ngồi vào bàn không thấy tin nhắn của khách trước.</p>
+    </div>
+</div>
+
+<div class="card card-flush">
+    <div class="chat-layout">
+        <aside class="chat-threads">
+            <div class="head">
+                <form id="openTable" class="row" style="flex-wrap:nowrap;">
+                    <input id="tableInput" type="number" min="1" max="{{ table_count }}" placeholder="Số bàn…" aria-label="Số bàn">
+                    <button class="btn btn-outline" type="submit" data-no-lock="1">Mở</button>
+                </form>
+            </div>
+            <div class="thread-list" id="threadList">
+                <div class="empty small">Chưa có cuộc trò chuyện nào trong 24 giờ qua.</div>
+            </div>
+        </aside>
+
+        <section class="chat-panel">
+            <div class="head">
+                <strong id="chatTitle">Chọn một bàn để bắt đầu</strong>
+                <a class="btn btn-outline btn-sm hidden" id="chatOrdersLink" href="#">Đơn của bàn</a>
+            </div>
+            <div class="chat-box" id="chatBox" aria-live="polite">
+                <div class="bubble bubble-system">Chưa chọn bàn.</div>
+            </div>
+            <form class="chat-input" id="chatForm">
+                <input id="chatInput" maxlength="500" placeholder="← Chọn một bàn ở cột bên trái để trả lời" autocomplete="off" disabled aria-label="Tin nhắn">
+                <button class="btn btn-primary" type="submit" id="chatSend" data-no-lock="1" disabled>{{ icon('send') }} <span id="chatSendLabel">Gửi</span></button>
+            </form>
+        </section>
+    </div>
+</div>
+{% endblock %}
+
+{% block page_scripts %}
+<script>
+(function () {
+  // One thread per CUSTOMER conversation (not per table): customers who sit at the same table one
+  // after another never share a thread. Sending: HTTP POST. Receiving: poll every 2.5 s + socket push.
+  document.body.dataset.page = "chat";
+  var socket = window.staffSocket;
+  var POLL_MS = 2500;
+  var current = null;   // { key, table }
+  var threads = {};     // conversation key -> latest message (+ started)
+  var unread = {};
+  var seen = {};
+  var shown = {};
+  var lastId = 0;
+  var ready = false;
+  var box = document.getElementById("chatBox");
+  var input = document.getElementById("chatInput");
+  var ordersUrl = "{{ url_for('order.orders') }}";
+
+  function bubble(m) {
+    if (shown[m.id]) return;
+    shown[m.id] = true;
+    var sys = box.querySelector(".bubble-system");
+    if (sys) sys.remove();
+    var el = document.createElement("div");
+    el.className = "bubble " + (m.from_staff ? "bubble-me" : "bubble-other");
+    el.innerHTML = '<span class="meta">' + Cafe.esc(m.sender) + " · " + Cafe.esc(m.time) + "</span>" + Cafe.esc(m.message);
+    box.appendChild(el);
+    box.scrollTop = box.scrollHeight;
+  }
+
+  function threadLabel(key) {
+    var t = threads[key];
+    var sameTable = Object.keys(threads).filter(function (k) { return threads[k].table_id === t.table_id; });
+    var label = "Bàn " + t.table_id;
+    if (sameTable.length > 1) label += " · khách từ " + (t.started || t.time);
+    return label;
+  }
+
+  function renderThreads() {
+    var list = document.getElementById("threadList");
+    var keys = Object.keys(threads).sort(function (a, b) { return threads[b].id - threads[a].id; });
+    if (!keys.length) return;
+    list.innerHTML = keys.map(function (k) {
+      var m = threads[k];
+      return '<button type="button" class="thread' + (current && current.key === k ? " active" : "") + '" data-key="' + Cafe.esc(k) + '">' +
+        '<div class="top"><span>' + Cafe.esc(threadLabel(k)) + '</span><span class="muted small">' +
+        (unread[k] ? '<span class="dot"></span> ' : "") + Cafe.esc(m.time) + "</span></div>" +
+        '<div class="preview">' + (m.from_staff ? "Bạn: " : "") + Cafe.esc(m.message) + "</div></button>";
+    }).join("");
+  }
+
+  function setComposer(enabled, table) {
+    input.disabled = !enabled;
+    document.getElementById("chatSend").disabled = !enabled;
+    input.placeholder = enabled ? "Trả lời bàn " + table + "…" : "← Chọn một cuộc trò chuyện ở cột bên trái";
+    document.getElementById("chatSendLabel").textContent = enabled ? "Gửi bàn " + table : "Gửi";
+  }
+
+  function openConversation(key) {
+    var t = threads[key];
+    if (!t) return;
+    current = { key: key, table: t.table_id };
+    unread[key] = 0;
+    document.getElementById("chatTitle").textContent = threadLabel(key);
+    var link = document.getElementById("chatOrdersLink");
+    link.href = ordersUrl + "?table=" + t.table_id;
+    link.classList.remove("hidden");
+    setComposer(true, t.table_id);
+    box.innerHTML = '<div class="bubble bubble-system">Đang tải…</div>';
+    shown = {};
+    Cafe.api("/api/staff/chat/conversation/" + encodeURIComponent(key)).then(function (d) {
+      if (!current || current.key !== key) return;
+      box.innerHTML = d.items.length ? "" : '<div class="bubble bubble-system">Chưa có tin nhắn.</div>';
+      shown = {};
+      d.items.forEach(function (m) { seen[m.id] = true; bubble(m); });
+    }).catch(function (e) { Cafe.toast(e.message, "error"); });
+    renderThreads();
+    input.focus();
+    history.replaceState(null, "", "?c=" + encodeURIComponent(key));
+  }
+
+  /** "Mở bàn N" / links that only know the table: open that table's latest conversation. */
+  function openTable(tableId) {
+    tableId = Number(tableId);
+    if (!tableId) return;
+    Cafe.api("/api/staff/chat/table/" + tableId + "/latest").then(function (d) {
+      if (d.conversation && threads[d.conversation]) return openConversation(d.conversation);
+      current = null;
+      document.getElementById("chatTitle").textContent = "Bàn " + tableId;
+      box.innerHTML = '<div class="bubble bubble-system">Khách ở bàn ' + tableId + ' chưa nhắn tin. Khi khách nhắn, cuộc trò chuyện sẽ hiện ở cột bên trái.</div>';
+      setComposer(false);
+      renderThreads();
+    });
+  }
+
+  function handle(m) {
+    if (!m || seen[m.id]) return;
+    seen[m.id] = true;
+    if (m.id > lastId) lastId = m.id;
+    var key = m.conversation;
+    var started = threads[key] ? threads[key].started : m.time;
+    threads[key] = Object.assign({}, m, { started: started });
+    if (current && current.key === key) {
+      bubble(m);
+    } else if (!m.from_staff && ready) {
+      Cafe.beep();
+      if (!current || !input.value.trim()) {
+        // Not typing: switch to the conversation that just wrote, so the reply goes to the right customer.
+        openConversation(key);
+        Cafe.toast(threadLabel(key) + " vừa nhắn – đã mở cuộc trò chuyện.", "info");
+      } else {
+        unread[key] = (unread[key] || 0) + 1;
+        Cafe.toast(threadLabel(key) + ": " + m.message, "info", { href: "?c=" + encodeURIComponent(key), label: "Mở" });
+      }
+    }
+    renderThreads();
+  }
+
+  var polling = false;
+  function poll() {
+    if (polling || !ready) return;
+    polling = true;
+    Cafe.api("{{ url_for('chat.staff_chat_updates') }}?after=" + lastId)
+      .then(function (d) { d.items.forEach(handle); })
+      .catch(function () { /* server unreachable: the banner tells the user */ })
+      .then(function () { polling = false; });
+  }
+
+  document.getElementById("threadList").addEventListener("click", function (ev) {
+    var t = ev.target.closest(".thread");
+    if (t) openConversation(t.dataset.key);
+  });
+  document.getElementById("openTable").addEventListener("submit", function (ev) {
+    ev.preventDefault();
+    openTable(document.getElementById("tableInput").value);
+  });
+
+  document.getElementById("chatForm").addEventListener("submit", function (ev) {
+    ev.preventDefault();
+    var text = input.value.trim();
+    if (!text || !current) return;
+    var target = current;
+    var btn = document.getElementById("chatSend");
+    btn.disabled = true;
+    input.value = "";
+    Cafe.api("/api/staff/chat/" + target.table, { method: "POST", body: { message: text, conversation: target.key } })
+      .then(function (d) { handle(d.message); })
+      .catch(function (e) {
+        input.value = text;
+        Cafe.toast((e && e.message) || "Không gửi được tin nhắn, vui lòng thử lại.", "error");
+      })
+      .then(function () { btn.disabled = false; input.focus(); });
+  });
+
+  if (socket) socket.on("chat_message", handle);
+
+  Cafe.api("{{ url_for('chat.chat_threads') }}").then(function (d) {
+    d.items.forEach(function (m) { threads[m.conversation] = m; seen[m.id] = true; });
+    lastId = Math.max(lastId, d.last_id || 0);
+    renderThreads();
+    var wanted = {{ selected_conversation|tojson }};
+    var wantedTable = {{ (selected_table or 0)|tojson }};
+    if (wanted && threads[wanted]) openConversation(wanted);
+    else if (wantedTable) openTable(wantedTable);
+    else if (d.items.length) openConversation(d.items[0].conversation);
+  }).catch(function () {}).then(function () {
+    ready = true;
+    setInterval(poll, POLL_MS);
+  });
+
+  document.addEventListener("net:reconnected", function () { poll(); if (current) openConversation(current.key); });
+  document.addEventListener("visibilitychange", function () { if (document.visibilityState === "visible") poll(); });
+})();
+</script>
+{% endblock %}

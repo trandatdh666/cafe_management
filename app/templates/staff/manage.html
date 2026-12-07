@@ -1,0 +1,299 @@
+{% extends "staff/layout.html" %}
+{% set nav = 'manage' %}
+{% block title %}Trang quản lý{% endblock %}
+
+{% set r = report %}
+{% macro trend(change) -%}
+    {% if change is none %}<span class="muted">chưa có dữ liệu kỳ trước</span>
+    {% else %}<span class="{{ 'trend-up' if change >= 0 else 'trend-down' }}">{{ '▲ +' if change >= 0 else '▼ ' }}{{ change }}%</span> so với {{ r.days }} ngày trước đó{% endif %}
+{%- endmacro %}
+
+{% block head %}
+<style>
+    .range-bar { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; justify-content: space-between; }
+    .range-bar .segmented { display: flex; flex-wrap: wrap; max-width: 100%; }
+    .range-bar .segmented a { white-space: nowrap; }
+    .range-bar .segmented a { display: inline-block; border: 0; background: transparent; color: var(--muted); font-size: 0.85rem; font-weight: 600; padding: 5px 12px; border-radius: 8px; }
+    .range-bar .segmented a.active { background: var(--surface); color: var(--text); box-shadow: var(--shadow); }
+    .range-bar form { display: flex; gap: 8px; align-items: flex-end; flex-wrap: wrap; }
+    .range-bar .field { margin: 0; }
+    .range-bar input[type=date] { min-width: 150px; }
+    .live-strip { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; padding: 12px 16px; border-radius: var(--radius); background: var(--surface-2); margin-bottom: 18px; font-size: 0.92rem; }
+    .share-list { list-style: none; margin: 0; padding: 0; }
+    .share-list li { padding: 9px 0; border-bottom: 1px solid var(--border); }
+    .share-list li:last-child { border-bottom: 0; }
+    .share-list .top { display: flex; justify-content: space-between; gap: 8px; font-size: 0.92rem; }
+    .share-bar { height: 8px; border-radius: 4px; background: var(--surface-2); margin-top: 6px; overflow: hidden; }
+    .share-bar span { display: block; height: 100%; border-radius: 4px; background: var(--chart-1); }
+    .shortcuts { display: grid; gap: 10px; }
+    .shortcut { display: flex; align-items: center; gap: 12px; padding: 12px; border-radius: 12px; border: 1px solid var(--border); color: var(--text); }
+    .shortcut:hover { background: var(--surface-2); color: var(--text); }
+    .shortcut .meta { font-size: 0.8rem; color: var(--muted); }
+    .shortcut .icon:last-child { margin-left: auto; color: var(--muted); }
+    details.table-view { margin-top: 10px; }
+    details.table-view summary { cursor: pointer; font-size: 0.85rem; color: var(--muted); }
+    details.table-view .table-wrap { max-height: 260px; overflow-y: auto; margin-top: 8px; }
+    @media print {
+        .range-bar, .page-actions, details.table-view summary { display: none !important; }
+        details.table-view .table-wrap { max-height: none; }
+    }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <h1>Trang quản lý</h1>
+        <p>Báo cáo {{ presets.get(preset, 'tuỳ chọn')|lower }}: <strong>{{ r.start.split('-')|reverse|join('/') }}</strong>{% if r.start != r.end %} – <strong>{{ r.end.split('-')|reverse|join('/') }}</strong>{% endif %} ({{ r.days }} ngày). Doanh thu tính theo đơn đã thanh toán.</p>
+    </div>
+    <div class="page-actions">
+        <a class="btn btn-outline" href="{{ url_for('admin.manage_export', **request.args) }}">{{ icon('receipt') }} Xuất Excel (CSV)</a>
+        <button class="btn btn-outline" type="button" onclick="window.print()">{{ icon('printer') }} In báo cáo</button>
+    </div>
+</div>
+
+<div class="card range-bar" style="margin-bottom:18px;">
+    <div class="segmented" role="group" aria-label="Khoảng thời gian">
+        {% for key, label in presets.items() %}
+        <a href="{{ url_for('admin.manage', range=key) }}" class="{{ 'active' if preset == key }}">{{ label }}</a>
+        {% endfor %}
+    </div>
+    <form method="GET">
+        <div class="field">
+            <label for="from">Từ ngày</label>
+            <input id="from" name="from" type="date" value="{{ r.start }}" required>
+        </div>
+        <div class="field">
+            <label for="to">Đến ngày</label>
+            <input id="to" name="to" type="date" value="{{ r.end }}" required>
+        </div>
+        <button class="btn btn-primary" type="submit" data-no-lock="1">Xem</button>
+    </form>
+</div>
+
+<div class="live-strip">
+    {{ icon('clock') }}
+    <span>Ngay lúc này: <strong>{{ live.active_orders }}</strong> đơn đang xử lý (chưa thu <strong>{{ live.unpaid_value|vnd }}</strong>) · Hôm nay đã thu <strong>{{ live.revenue_today|vnd }}</strong></span>
+    <a class="btn btn-outline btn-sm" style="margin-left:auto" href="{{ url_for('admin.dashboard') }}">Bảng vận hành</a>
+</div>
+
+<section class="kpi-grid" aria-label="Chỉ số trong kỳ">
+    <div class="card kpi">
+        <div class="kpi-icon">{{ icon('wallet') }}</div>
+        <div>
+            <div class="kpi-label">Doanh thu</div>
+            <div class="kpi-value">{{ r.revenue|vnd }}</div>
+            <div class="kpi-sub">{{ trend(r.revenue_change) }}</div>
+        </div>
+    </div>
+    <div class="card kpi">
+        <div class="kpi-icon">{{ icon('receipt') }}</div>
+        <div>
+            <div class="kpi-label">Đơn đã thanh toán</div>
+            <div class="kpi-value">{{ r.paid_orders }}</div>
+            <div class="kpi-sub">Trung bình {{ r.avg_order_value|vnd }} / đơn</div>
+        </div>
+    </div>
+    <div class="card kpi">
+        <div class="kpi-icon">{{ icon('coffee') }}</div>
+        <div>
+            <div class="kpi-label">Món đã bán</div>
+            <div class="kpi-value">{{ r.items_sold }}</div>
+            <div class="kpi-sub">{{ (r.items_sold / r.days)|round(1) }} món / ngày</div>
+        </div>
+    </div>
+    <div class="card kpi">
+        <div class="kpi-icon">{{ icon('x') }}</div>
+        <div>
+            <div class="kpi-label">Đơn bị huỷ</div>
+            <div class="kpi-value">{{ r.cancelled_orders }}</div>
+            <div class="kpi-sub">{{ r.cancel_rate }}% trên {{ r.created_orders }} đơn tạo trong kỳ</div>
+        </div>
+    </div>
+</section>
+
+{% if not r.paid_orders %}
+<div class="card empty" style="margin-bottom:18px;">{{ icon('trend') }}Chưa có đơn nào được thanh toán trong khoảng thời gian này. Hãy chọn khoảng khác.</div>
+{% endif %}
+
+<section class="grid">
+    <article class="card col-8">
+        <div class="card-header">
+            <div>
+                <h2>Doanh thu theo ngày</h2>
+                <p class="muted small">Di chuột / chạm vào cột để xem số liệu</p>
+            </div>
+        </div>
+        <div class="chart-box"><canvas id="dayChart" role="img" aria-label="Biểu đồ cột doanh thu theo ngày"></canvas></div>
+        <details class="table-view">
+            <summary>Xem dạng bảng</summary>
+            <div class="table-wrap">
+                <table>
+                    <thead><tr><th>Ngày</th><th class="text-right">Số đơn</th><th class="text-right">Doanh thu</th></tr></thead>
+                    <tbody>
+                        {% for d in r.by_day|reverse %}
+                        <tr><td>{{ d.label }}</td><td class="text-right">{{ d.orders }}</td><td class="text-right money">{{ d.revenue|vnd }}</td></tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </details>
+    </article>
+
+    <article class="card col-4">
+        <div class="card-header"><div><h2>Theo nhóm món</h2><p class="muted small">Tỉ trọng doanh thu</p></div></div>
+        {% if r.by_category %}
+        <ul class="share-list">
+            {% for c in r.by_category %}
+            {% set pct = (c.revenue / r.revenue * 100) if r.revenue else 0 %}
+            <li>
+                <div class="top"><strong>{{ c.name }}</strong><span class="money">{{ c.revenue|vnd }}</span></div>
+                <div class="share-bar" role="img" aria-label="{{ c.name }} {{ pct|round(1) }}%"><span style="width: {{ pct|round(1) }}%"></span></div>
+                <div class="muted small" style="margin-top:4px;">{{ pct|round(1) }}% · {{ c.qty }} món</div>
+            </li>
+            {% endfor %}
+        </ul>
+        {% else %}<div class="empty small">Chưa có dữ liệu.</div>{% endif %}
+    </article>
+
+    <article class="card col-6">
+        <div class="card-header"><div><h2>Doanh thu theo giờ</h2><p class="muted small">Khung giờ đông khách để sắp xếp ca làm</p></div></div>
+        <div class="chart-box" style="height:240px;"><canvas id="hourChart" role="img" aria-label="Biểu đồ cột doanh thu theo giờ trong ngày"></canvas></div>
+    </article>
+
+    <article class="card col-6 card-flush">
+        <div class="card-header"><div><h2>Theo người tạo đơn</h2><p class="muted small">Nhân viên gọi món và khách tự gọi qua QR</p></div></div>
+        <div class="table-wrap">
+            <table>
+                <thead><tr><th>Người tạo</th><th class="text-right">Đơn</th><th class="text-right">Doanh thu</th><th class="text-right">Tỉ trọng</th></tr></thead>
+                <tbody>
+                    {% for s in r.by_source %}
+                    <tr>
+                        <td>{{ s.name }}</td>
+                        <td class="text-right">{{ s.orders }}</td>
+                        <td class="text-right money">{{ s.revenue|vnd }}</td>
+                        <td class="text-right">{{ ((s.revenue / r.revenue * 100) if r.revenue else 0)|round(1) }}%</td>
+                    </tr>
+                    {% else %}
+                    <tr><td colspan="4" class="muted">Chưa có dữ liệu.</td></tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </article>
+
+    <article class="card col-8 card-flush">
+        <div class="card-header"><div><h2>Top 10 món bán chạy</h2><p class="muted small">Theo số lượng trong kỳ</p></div></div>
+        <div class="table-wrap">
+            <table>
+                <thead><tr><th>#</th><th>Món</th><th>Nhóm</th><th class="text-right">Số lượng</th><th class="text-right">Doanh thu</th></tr></thead>
+                <tbody>
+                    {% set top_qty = (r.top_products[0].qty if r.top_products else 1) or 1 %}
+                    {% for p in r.top_products %}
+                    <tr>
+                        <td><span class="rank-no">{{ loop.index }}</span></td>
+                        <td>
+                            <strong>{{ p.name }}</strong>
+                            <div class="share-bar" style="max-width:220px;"><span style="width: {{ (p.qty / top_qty * 100)|round }}%"></span></div>
+                        </td>
+                        <td class="muted">{{ p.category }}</td>
+                        <td class="text-right">{{ p.qty }}</td>
+                        <td class="text-right money">{{ p.revenue|vnd }}</td>
+                    </tr>
+                    {% else %}
+                    <tr><td colspan="5" class="muted">Chưa có dữ liệu.</td></tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </article>
+
+    <aside class="card col-4">
+        <h2 style="margin-bottom:12px;">Quản trị nhanh</h2>
+        <div class="shortcuts">
+            <a class="shortcut" href="{{ url_for('admin.products') }}">{{ icon('package') }}
+                <div><strong>Thực đơn</strong><div class="meta">{{ counts.products }} món{% if counts.unavailable %} · {{ counts.unavailable }} tạm hết{% endif %}</div></div>{{ icon('arrow-right') }}</a>
+            <a class="shortcut" href="{{ url_for('admin.employees') }}">{{ icon('users') }}
+                <div><strong>Nhân viên</strong><div class="meta">{{ counts.employees }} người</div></div>{{ icon('arrow-right') }}</a>
+            <a class="shortcut" href="{{ url_for('admin.users') }}">{{ icon('key') }}
+                <div><strong>Tài khoản đăng nhập</strong><div class="meta">{{ counts.users }} tài khoản hoạt động</div></div>{{ icon('arrow-right') }}</a>
+            <a class="shortcut" href="{{ url_for('tables.qr_sheet') }}">{{ icon('qr') }}
+                <div><strong>Mã QR bàn</strong><div class="meta">In mã gọi món cho {{ table_count }} bàn</div></div>{{ icon('arrow-right') }}</a>
+            <a class="shortcut" href="{{ url_for('order.orders') }}">{{ icon('receipt') }}
+                <div><strong>Tất cả đơn hàng</strong><div class="meta">Tra cứu, lọc, in hoá đơn</div></div>{{ icon('arrow-right') }}</a>
+        </div>
+    </aside>
+</section>
+{% endblock %}
+
+{% block page_scripts %}
+<script src="{{ url_for('static', filename='vendor/chart.umd.min.js') }}"></script>
+<script>
+(function () {
+  if (!window.Chart) return;
+  var byDay = {{ r.by_day|tojson }};
+  var byHour = {{ r.by_hour|tojson }};
+  var styles = getComputedStyle(document.documentElement);
+  var color = function (name) { return styles.getPropertyValue(name).trim(); };
+  var compact = function (v) { return v >= 1e6 ? (v / 1e6).toLocaleString("vi-VN") + "tr" : v >= 1e3 ? (v / 1e3) + "k" : v; };
+
+  // Single series (title names it, so no legend); thin bars with rounded data-ends, recessive grid.
+  function barChart(el, labels, rows, opts) {
+    return new Chart(el, {
+      type: "bar",
+      data: {
+        labels: labels,
+        datasets: [{
+          data: rows.map(function (r) { return r.revenue; }),
+          backgroundColor: color("--chart-1"),
+          hoverBackgroundColor: color("--chart-1-strong"),
+          borderRadius: { topLeft: 4, topRight: 4 },
+          borderSkipped: "bottom",
+          maxBarThickness: opts.maxBar || 28,
+          categoryPercentage: 0.8,
+          barPercentage: 0.9
+        }]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        interaction: { mode: "index", intersect: false },
+        plugins: {
+          legend: { display: false },
+          tooltip: {
+            callbacks: {
+              title: function (items) { return opts.title(items[0].dataIndex); },
+              label: function (ctx) {
+                var row = rows[ctx.dataIndex] || {};
+                return Cafe.vnd(ctx.parsed.y) + " · " + (row.orders || 0) + " đơn";
+              }
+            }
+          }
+        },
+        scales: {
+          x: { grid: { display: false }, border: { color: color("--border") },
+               ticks: { color: color("--muted"), autoSkip: true, maxRotation: 0 } },
+          y: { beginAtZero: true, border: { display: false }, grid: { color: color("--border") },
+               ticks: { color: color("--muted"), maxTicksLimit: 5, callback: compact } }
+        }
+      }
+    });
+  }
+
+  barChart(document.getElementById("dayChart"), byDay.map(function (d) { return d.label; }), byDay, {
+    maxBar: 32,
+    title: function (i) { return "Ngày " + byDay[i].label; }
+  });
+
+  // Show the opening hours that have sales (at least 07–22).
+  var withSales = byHour.filter(function (h) { return h.orders > 0; }).map(function (h) { return h.hour; });
+  var from = Math.min(7, withSales.length ? Math.min.apply(null, withSales) : 7);
+  var to = Math.max(22, withSales.length ? Math.max.apply(null, withSales) : 22);
+  var hours = byHour.slice(from, to + 1);
+  barChart(document.getElementById("hourChart"), hours.map(function (h) { return h.hour + "h"; }), hours, {
+    maxBar: 22,
+    title: function (i) { return hours[i].hour + ":00 – " + hours[i].hour + ":59"; }
+  });
+})();
+</script>
+{% endblock %}

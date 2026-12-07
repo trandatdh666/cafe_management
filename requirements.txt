@@ -1,0 +1,11 @@
+Flask>=3.0,<4
+Flask-SQLAlchemy>=3.1,<4
+SQLAlchemy>=2.0,<3
+Flask-SocketIO>=5.3,<6
+simple-websocket>=1.0
+gevent>=24.2           # server ổn định cho chế độ chạy thật (python app/run.py)
+gevent-websocket>=0.10 # bắt buộc đi cùng gevent để WebSocket không bị rớt
+reportlab>=4.0
+qrcode>=7.4            # mã QR gọi món tại bàn
+PyMySQL>=1.1
+python-dotenv>=1.0

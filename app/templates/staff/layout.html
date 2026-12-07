@@ -1,0 +1,183 @@
+{% extends "base.html" %}
+{% set nav = nav|default('') %}
+
+{% macro nav_link(endpoint, label, icon_name, key, badge_id=None) -%}
+<a class="nav-link {% if nav == key %}active{% endif %}" href="{{ url_for(endpoint) }}"{% if nav == key %} aria-current="page"{% endif %}>
+    {{ icon(icon_name) }}<span>{{ label }}</span>
+    {% if badge_id %}<span class="count hidden" id="{{ badge_id }}"></span>{% endif %}
+</a>
+{%- endmacro %}
+
+{% block body %}
+<div class="app">
+    <aside class="sidebar" aria-label="Điều hướng chính">
+        <a class="brand" href="{{ url_for('admin.dashboard') }}">
+            <span class="brand-mark">{{ icon('coffee') }}</span>{{ cafe_name }}
+        </a>
+
+        <nav>
+            <div class="nav-section">Vận hành</div>
+            {{ nav_link('admin.dashboard', 'Tổng quan', 'dashboard', 'dashboard') }}
+            {{ nav_link('order.new_order', 'Gọi món (POS)', 'plus', 'pos') }}
+            {{ nav_link('order.orders', 'Đơn hàng', 'receipt', 'orders', 'navActiveCount') }}
+            {{ nav_link('chat.chat', 'Chat với bàn', 'message', 'chat', 'navChatCount') }}
+            {{ nav_link('admin.daily_report', 'Doanh thu hôm nay', 'wallet', 'daily') }}
+            {{ nav_link('tables.qr_sheet', 'Mã QR bàn', 'qr', 'qr') }}
+
+            {% if current_user.is_admin %}
+            <div class="nav-section">Quản lý</div>
+            {{ nav_link('admin.manage', 'Trang quản lý', 'trend', 'manage') }}
+            {{ nav_link('admin.products', 'Thực đơn', 'package', 'products') }}
+            {{ nav_link('admin.employees', 'Nhân viên', 'users', 'employees') }}
+            {{ nav_link('admin.users', 'Tài khoản', 'key', 'users') }}
+            {% endif %}
+
+            <div class="nav-section">Khách hàng</div>
+            <a class="nav-link" href="{{ url_for('customer.menu') }}" target="_blank" rel="noopener">
+                {{ icon('smartphone') }}<span>Menu gọi món</span>
+            </a>
+        </nav>
+
+        <div class="sidebar-footer">
+            <div class="user-chip">
+                <span class="avatar">{{ current_user.display_name[:1]|upper }}</span>
+                <div>
+                    <div class="name">{{ current_user.display_name }}</div>
+                    <div class="role">{{ current_user.role_label }}</div>
+                </div>
+            </div>
+            <a class="nav-link {% if nav == 'account' %}active{% endif %}" href="{{ url_for('auth.change_password') }}">{{ icon('key') }}<span>Đổi mật khẩu</span></a>
+            <form action="{{ url_for('auth.logout') }}" method="POST">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <button class="nav-link btn-ghost" type="submit" style="width:100%;border:0;background:none;cursor:pointer;font:inherit;">
+                    {{ icon('logout') }}<span>Đăng xuất</span>
+                </button>
+            </form>
+        </div>
+    </aside>
+    <div class="sidebar-backdrop"></div>
+
+    <div class="main">
+        <header class="topbar">
+            <button class="btn btn-ghost btn-icon" type="button" data-nav-toggle aria-label="Mở menu">{{ icon('menu') }}</button>
+            <a class="brand" href="{{ url_for('admin.dashboard') }}" style="padding:0;">
+                <span class="brand-mark">{{ icon('coffee') }}</span>{{ cafe_name }}
+            </a>
+            <a class="btn btn-primary btn-icon" href="{{ url_for('order.new_order') }}" aria-label="Gọi món">{{ icon('plus') }}</a>
+        </header>
+
+        <main class="content" id="main">
+            {% block content %}{% endblock %}
+        </main>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='vendor/socket.io.min.js') }}"></script>
+<script>
+  // Notifications shared by every staff page. Each feed is polled over HTTP (always works) and
+  // additionally pushed through Socket.IO when that connection is available.
+  (function () {
+    var socket = window.staffSocket = window.io ? io({ auth: { role: "staff" } }) : null;
+    var isChatPage = function () { return document.body.dataset.page === "chat"; };
+
+    /* ---- chat messages ---- */
+    var chatBadge = document.getElementById("navChatCount");
+    var unread = 0;
+    var seenMsg = {};
+    var lastMsgId = null;  // null until the starting point is known (old messages never notify)
+
+    function onChat(m) {
+      if (!m || seenMsg[m.id]) return;
+      seenMsg[m.id] = true;
+      if (lastMsgId !== null && m.id > lastMsgId) lastMsgId = m.id;
+      if (m.from_staff || isChatPage()) return;
+      unread += 1;
+      chatBadge.textContent = unread;
+      chatBadge.classList.remove("hidden");
+      Cafe.beep();
+      Cafe.toast("Bàn " + m.table_id + ": " + m.message, "info",
+                 { href: "{{ url_for('chat.chat') }}?c=" + encodeURIComponent(m.conversation), label: "Trả lời" });
+    }
+
+    function pollChat() {
+      if (isChatPage()) return;  // the chat page runs its own, faster feed
+      if (lastMsgId === null) {
+        Cafe.api("{{ url_for('chat.chat_threads') }}").then(function (d) { lastMsgId = d.last_id || 0; }).catch(function () {});
+        return;
+      }
+      Cafe.api("{{ url_for('chat.staff_chat_updates') }}?after=" + lastMsgId)
+        .then(function (d) { d.items.forEach(onChat); }).catch(function () {});
+    }
+
+    /* ---- orders ---- */
+    var knownOrders = null;  // id -> "status|total"
+    var notifiedOrders = {};
+
+    function notifyNewOrder(o) {
+      if (notifiedOrders[o.id]) return;
+      notifiedOrders[o.id] = true;
+      Cafe.beep();
+      Cafe.toast("Đơn mới #" + o.id + " – Bàn " + o.table_id + " (" + Cafe.vnd(o.total_price) + ")", "success",
+                 { href: "/orders/" + o.id, label: "Xem" });
+    }
+
+    var notifiedAdds = {};
+    function notifyAdded(o) {
+      var key = o.id + ":" + o.total_price;
+      if (notifiedAdds[key]) return;
+      notifiedAdds[key] = true;
+      Cafe.beep();
+      Cafe.toast("Bàn " + o.table_id + " gọi thêm món – đơn #" + o.id + " (" + Cafe.vnd(o.total_price) + ")", "success",
+                 { href: "/orders/" + o.id, label: "Xem" });
+    }
+
+    function refreshOrders() {
+      Cafe.api("{{ url_for('order.api_active_orders') }}").then(function (d) {
+        var badge = document.getElementById("navActiveCount");
+        badge.textContent = d.items.length;
+        badge.classList.toggle("hidden", !d.items.length);
+
+        var map = {};
+        d.items.forEach(function (o) { map[o.id] = o.status + "|" + o.total_price; });
+        if (knownOrders !== null) {
+          d.items.forEach(function (o) {
+            if (!(o.id in knownOrders)) {
+              if (o.status === "pending") notifyNewOrder(o);
+            } else if (o.total_price > Number(knownOrders[o.id].split("|")[1])) {
+              notifyAdded(o);  // same order, higher total: the table ordered more
+            }
+          });
+          if (JSON.stringify(map) !== JSON.stringify(knownOrders)) {
+            document.dispatchEvent(new CustomEvent("orders:changed", { detail: d.items }));
+          }
+        } else {
+          d.items.forEach(function (o) { notifiedOrders[o.id] = true; });
+        }
+        knownOrders = map;
+        document.dispatchEvent(new CustomEvent("orders:active", { detail: d.items }));
+      }).catch(function () {});
+    }
+
+    if (socket) {
+      socket.on("chat_message", onChat);
+      socket.on("order_created", function (o) { notifyNewOrder(o); refreshOrders(); });
+      socket.on("order_updated", refreshOrders);
+      socket.on("order_added", function (o) { notifyAdded(o); refreshOrders(); });
+    }
+
+    Cafe.watchConnection(socket, function () {
+      refreshOrders();
+      pollChat();
+      document.dispatchEvent(new CustomEvent("socket:reconnected"));
+    });
+
+    refreshOrders();
+    pollChat();
+    setInterval(refreshOrders, 6000);
+    setInterval(pollChat, 4000);
+  })();
+</script>
+{% block page_scripts %}{% endblock %}
+{% endblock %}

@@ -1,0 +1,185 @@
+{% extends "staff/layout.html" %}
+{% set nav = 'pos' %}
+{% block title %}Gọi món{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <h1>Gọi món</h1>
+        <p>Chạm vào món để thêm vào đơn. Món “tạm hết” không thể chọn.</p>
+    </div>
+</div>
+
+<div class="pos-layout">
+    <section>
+        <div class="stack" style="margin-bottom:16px;">
+            <div class="input-icon">
+                {{ icon('search') }}
+                <input id="posSearch" type="search" placeholder="Tìm món…" aria-label="Tìm món">
+            </div>
+            <div class="chips" id="posCategories" role="tablist">
+                <button type="button" class="chip active" data-category="">Tất cả</button>
+                {% for c in categories %}
+                <button type="button" class="chip" data-category="{{ c }}">{{ c }}</button>
+                {% endfor %}
+            </div>
+        </div>
+
+        <div class="product-grid" id="posGrid">
+            {% for p in products %}
+            <button type="button" class="product-tile pos-tile {% if not p.is_available %}unavailable{% endif %}"
+                    data-id="{{ p.id }}" data-category="{{ p.category }}" data-name="{{ p.name|lower }}"
+                    {% if not p.is_available %}disabled aria-disabled="true"{% endif %}>
+                <span class="in-cart hidden"></span>
+                <div class="product-thumb" data-emoji-for="{{ p.category }}"></div>
+                <h3>{{ p.name }}</h3>
+                <div class="foot">
+                    <span class="price">{{ p.price|vnd }}</span>
+                    {% if not p.is_available %}<span class="badge badge-danger badge-plain">Tạm hết</span>{% endif %}
+                </div>
+            </button>
+            {% else %}
+            <div class="empty">{{ icon('package') }}Chưa có món nào. Hãy thêm món ở trang Thực đơn.</div>
+            {% endfor %}
+        </div>
+    </section>
+
+    <aside class="card cart-card">
+        <form action="{{ url_for('order.create') }}" method="POST" id="posForm" class="cart">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <div class="row-between" style="margin-bottom:12px;">
+                <h2>Đơn hiện tại</h2>
+                <button type="button" class="btn btn-ghost btn-sm" id="posClear">Xoá hết</button>
+            </div>
+            <div class="form-grid" style="grid-template-columns: 110px 1fr;">
+                <div class="field">
+                    <label for="posTable">Số bàn</label>
+                    <input id="posTable" name="table" type="number" min="1" max="{{ table_count }}" value="{{ table }}" required>
+                </div>
+                <div class="field">
+                    <label for="posNote">Ghi chú cả đơn</label>
+                    <input id="posNote" name="note" maxlength="255" placeholder="Ít đá, mang đi…">
+                </div>
+            </div>
+            <div class="cart-items" id="posCart"></div>
+            <div id="posHidden"></div>
+            <div class="alert alert-info hidden" id="openOrderNote" style="margin:10px 0 0;">
+                <div id="openOrderText"></div>
+                <label class="check" style="margin-top:8px;"><input type="checkbox" name="separate" value="1" id="posSeparate"> Tạo đơn riêng (mang đi / tính tiền riêng)</label>
+            </div>
+            <div class="cart-total"><span>Tổng cộng</span><span class="money" id="posTotal">0 ₫</span></div>
+            <button class="btn btn-primary btn-lg btn-block" type="submit" id="posSubmit" disabled>Tạo đơn</button>
+        </form>
+    </aside>
+</div>
+{% endblock %}
+
+{% block page_scripts %}
+<script>
+(function () {
+  var products = {{ products|tojson }};
+  var cart = new Cafe.Cart({ products: products, storageKey: "cafe.posCart" });
+  var grid = document.getElementById("posGrid");
+  var listEl = document.getElementById("posCart");
+  var hidden = document.getElementById("posHidden");
+  var activeCategory = "";
+
+  document.querySelectorAll("[data-emoji-for]").forEach(function (el) {
+    el.textContent = Cafe.categoryEmoji(el.dataset.emojiFor);
+  });
+
+  grid.addEventListener("click", function (ev) {
+    var tile = ev.target.closest(".pos-tile");
+    if (tile && !tile.disabled) cart.add(tile.dataset.id, 1);
+  });
+
+  Cafe.bindCartList(cart, listEl);
+  cart.onChange(function () {
+    Cafe.renderCartList(cart, listEl, '<div class="empty">Chưa chọn món nào. Bấm “Ghi chú” trên từng món để ghi ít đá, ít ngọt…</div>');
+    document.getElementById("posTotal").textContent = Cafe.vnd(cart.total());
+    document.getElementById("posSubmit").disabled = cart.count() === 0;
+    hidden.innerHTML = cart.entries().map(function (e) {
+      return '<input type="hidden" name="product_id" value="' + e.id + '">' +
+             '<input type="hidden" name="quantity" value="' + e.qty + '">' +
+             '<input type="hidden" name="item_note" value="' + Cafe.esc(e.note) + '">';
+    }).join("");
+    grid.querySelectorAll(".pos-tile").forEach(function (tile) {
+      var qty = cart.qtyOf(tile.dataset.id);
+      var badge = tile.querySelector(".in-cart");
+      badge.textContent = qty;
+      badge.classList.toggle("hidden", !qty);
+    });
+  });
+
+  document.getElementById("posClear").addEventListener("click", function () { cart.clear(); });
+
+  // One table = one bill: warn when the table already has an unpaid order (new items are added to it).
+  var tableInput = document.getElementById("posTable");
+  var openOrder = null;
+  function submitLabel() {
+    var separate = document.getElementById("posSeparate").checked;
+    document.getElementById("posSubmit").textContent =
+      openOrder && !separate ? "Thêm vào đơn #" + openOrder.id : "Tạo đơn";
+  }
+  function checkTable() {
+    var t = Number(tableInput.value);
+    var note = document.getElementById("openOrderNote");
+    openOrder = null;
+    if (!t) { note.classList.add("hidden"); submitLabel(); return; }
+    Cafe.api("/api/tables/" + t + "/open-order").then(function (d) {
+      if (Number(tableInput.value) !== t) return;
+      openOrder = d.order;
+      if (openOrder) {
+        document.getElementById("openOrderText").innerHTML =
+          "Bàn " + t + " đang có <a href=\"/orders/" + openOrder.id + "\" target=\"_blank\">đơn #" + openOrder.id + "</a> (" +
+          openOrder.item_count + " món · " + Cafe.esc(openOrder.status_label) + " · " + Cafe.vnd(openOrder.total_price) +
+          "). Món mới sẽ được <strong>thêm vào đơn này</strong>." +
+          (d.open_count > 1 ? " <strong>Lưu ý: bàn đang có " + d.open_count + " đơn mở – mở đơn để gộp lại.</strong>" : "");
+        note.classList.remove("hidden");
+      } else {
+        note.classList.add("hidden");
+        document.getElementById("posSeparate").checked = false;
+      }
+      submitLabel();
+    }).catch(function () {});
+  }
+  tableInput.addEventListener("change", checkTable);
+  tableInput.addEventListener("input", function () { clearTimeout(tableInput._t); tableInput._t = setTimeout(checkTable, 300); });
+  document.getElementById("posSeparate").addEventListener("change", submitLabel);
+  checkTable();
+  document.getElementById("posForm").addEventListener("submit", function () {
+    // Clear the saved cart; on validation error the server redirects back with an empty cart restored from storage.
+    Cafe.storageSet("cafe.posCart.pending", cart.items);
+    Cafe.storageSet("cafe.posCart", {});
+  });
+
+  // If the server rejected the order we just submitted, restore what was being entered.
+  // The saved copy is used once and then discarded, so an old (already placed) order never comes back.
+  var pending = Cafe.storageGet("cafe.posCart.pending", null);
+  try { window.localStorage.removeItem("cafe.posCart.pending"); } catch (e) { /* ignore */ }
+  var rejected = {{ 'true' if get_flashed_messages(category_filter=['error']) else 'false' }};
+  var cameBackFromSubmit = document.referrer.indexOf("/orders/new") !== -1 || document.referrer.indexOf("/orders/create") !== -1;
+  if (rejected && pending && cameBackFromSubmit && !cart.count()) {
+    Object.keys(pending).forEach(function (id) { cart.set(id, pending[id]); });
+  }
+
+  function applyFilter() {
+    var term = document.getElementById("posSearch").value.trim().toLowerCase();
+    grid.querySelectorAll(".pos-tile").forEach(function (tile) {
+      var ok = (!activeCategory || tile.dataset.category === activeCategory) &&
+               (!term || tile.dataset.name.indexOf(term) !== -1);
+      tile.classList.toggle("hidden", !ok);
+    });
+  }
+  document.getElementById("posSearch").addEventListener("input", applyFilter);
+  document.getElementById("posCategories").addEventListener("click", function (ev) {
+    var chip = ev.target.closest(".chip");
+    if (!chip) return;
+    document.querySelectorAll("#posCategories .chip").forEach(function (c) { c.classList.remove("active"); });
+    chip.classList.add("active");
+    activeCategory = chip.dataset.category;
+    applyFilter();
+  });
+})();
+</script>
+{% endblock %}

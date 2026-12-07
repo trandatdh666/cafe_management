@@ -1,0 +1,160 @@
+{% extends "staff/layout.html" %}
+{% set nav = 'daily' %}
+{% set r = report %}
+{% block title %}Doanh thu {{ day.strftime('%d/%m/%Y') }}{% endblock %}
+
+{% block head %}
+<style>
+    .share-list { list-style: none; margin: 0; padding: 0; }
+    .share-list li { padding: 9px 0; border-bottom: 1px solid var(--border); }
+    .share-list li:last-child { border-bottom: 0; }
+    .share-list .top { display: flex; justify-content: space-between; gap: 8px; font-size: 0.92rem; }
+    .share-bar { height: 8px; border-radius: 4px; background: var(--surface-2); margin-top: 6px; overflow: hidden; }
+    .share-bar span { display: block; height: 100%; border-radius: 4px; background: var(--chart-1); }
+    .print-only { display: none; }
+    @media print {
+        .print-only { display: block; }
+        .page-actions, .no-print { display: none !important; }
+        body { background: #fff !important; color: #000 !important; }
+        .card { border: 1px solid #ccc !important; }
+    }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <h1>Doanh thu {{ 'hôm nay' if is_today else 'ngày' }} · {{ day.strftime('%d/%m/%Y') }}</h1>
+        <p>Tính theo các đơn đã thanh toán trong ngày{% if is_today %}, cập nhật lúc <span id="nowTime"></span>{% endif %}.</p>
+    </div>
+    <div class="page-actions">
+        <a class="btn btn-primary" href="{{ url_for('admin.daily_report_export', date=day.isoformat() if current_user.is_admin and not is_today else None) }}">{{ icon('receipt') }} Xuất file doanh thu</a>
+        <button class="btn btn-outline" type="button" onclick="window.print()">{{ icon('printer') }} In</button>
+    </div>
+</div>
+
+<p class="print-only">{{ cafe_name }} – In bởi {{ current_user.display_name }}</p>
+
+{% if current_user.is_admin %}
+<form class="card filters no-print" method="GET" style="margin-bottom:18px;">
+    <div class="field" style="max-width:220px;">
+        <label for="date">Xem ngày khác (chỉ quản lý)</label>
+        <input id="date" name="date" type="date" value="{{ day.isoformat() }}" max="{{ day.today().isoformat() }}">
+    </div>
+    <div class="actions">
+        <button class="btn btn-outline" type="submit" data-no-lock="1">Xem</button>
+        <a class="btn btn-ghost" href="{{ url_for('admin.manage') }}">Báo cáo nhiều ngày →</a>
+    </div>
+</form>
+{% endif %}
+
+<section class="kpi-grid" aria-label="Chỉ số trong ngày">
+    <div class="card kpi">
+        <div class="kpi-icon">{{ icon('wallet') }}</div>
+        <div>
+            <div class="kpi-label">Doanh thu</div>
+            <div class="kpi-value">{{ r.revenue|vnd }}</div>
+            <div class="kpi-sub">{{ r.paid_orders }} đơn đã thanh toán</div>
+        </div>
+    </div>
+    <div class="card kpi">
+        <div class="kpi-icon">{{ icon('receipt') }}</div>
+        <div>
+            <div class="kpi-label">Trung bình / đơn</div>
+            <div class="kpi-value">{{ r.avg_order_value|vnd }}</div>
+            <div class="kpi-sub">&nbsp;</div>
+        </div>
+    </div>
+    <div class="card kpi">
+        <div class="kpi-icon">{{ icon('coffee') }}</div>
+        <div>
+            <div class="kpi-label">Món đã bán</div>
+            <div class="kpi-value">{{ r.items_sold }}</div>
+            <div class="kpi-sub">&nbsp;</div>
+        </div>
+    </div>
+    <div class="card kpi">
+        <div class="kpi-icon">{{ icon('clock') }}</div>
+        <div>
+            <div class="kpi-label">{{ 'Đơn chưa thanh toán' if is_today else 'Đơn bị huỷ' }}</div>
+            <div class="kpi-value">{{ r.unpaid_active if is_today else r.cancelled_orders }}</div>
+            <div class="kpi-sub">{% if is_today %}{{ r.cancelled_orders }} đơn huỷ trong ngày{% else %}&nbsp;{% endif %}</div>
+        </div>
+    </div>
+</section>
+
+<section class="grid">
+    <article class="card col-8 card-flush">
+        <div class="card-header"><div><h2>Đơn đã thanh toán</h2><p class="muted small">{{ orders|length }} đơn</p></div></div>
+        <div class="table-wrap">
+            <table>
+                <thead>
+                    <tr><th>Giờ TT</th><th>Đơn</th><th>Bàn</th><th>Món</th><th>Người tạo</th><th class="text-right">Tổng tiền</th></tr>
+                </thead>
+                <tbody>
+                    {% for o in orders %}
+                    <tr>
+                        <td class="nowrap">{{ o.paid_at|dt('%H:%M') }}</td>
+                        <td><a href="{{ url_for('order.detail', id=o.id) }}">#{{ o.id }}</a></td>
+                        <td>{{ o.table_id }}</td>
+                        <td class="small">{% for d in o.details %}{{ d.quantity }} × {{ d.label }}{{ ', ' if not loop.last }}{% endfor %}</td>
+                        <td class="muted small">{{ source_of(o) }}</td>
+                        <td class="text-right money">{{ o.total_price|vnd }}</td>
+                    </tr>
+                    {% else %}
+                    <tr><td colspan="6"><div class="empty">{{ icon('wallet') }}Chưa có đơn nào được thanh toán trong ngày.</div></td></tr>
+                    {% endfor %}
+                </tbody>
+                {% if orders %}
+                <tfoot><tr><td colspan="5">Tổng doanh thu</td><td class="text-right money">{{ r.revenue|vnd }}</td></tr></tfoot>
+                {% endif %}
+            </table>
+        </div>
+    </article>
+
+    <aside class="col-4 stack">
+        <article class="card">
+            <h2 style="margin-bottom:10px;">Theo nhóm món</h2>
+            {% if r.by_category %}
+            <ul class="share-list">
+                {% for c in r.by_category %}
+                {% set pct = (c.revenue / r.revenue * 100) if r.revenue else 0 %}
+                <li>
+                    <div class="top"><strong>{{ c.name }}</strong><span class="money">{{ c.revenue|vnd }}</span></div>
+                    <div class="share-bar" aria-hidden="true"><span style="width: {{ pct|round(1) }}%"></span></div>
+                    <div class="muted small" style="margin-top:4px;">{{ pct|round(1) }}% · {{ c.qty }} món</div>
+                </li>
+                {% endfor %}
+            </ul>
+            {% else %}<div class="empty small">Chưa có dữ liệu.</div>{% endif %}
+        </article>
+        <article class="card">
+            <h2 style="margin-bottom:10px;">Món bán nhiều nhất</h2>
+            {% if r.top_products %}
+            <ol class="rank-list">
+                {% for p in r.top_products[:5] %}
+                <li><span class="rank-no">{{ loop.index }}</span><div style="font-weight:600;">{{ p.name }}</div><div class="money">{{ p.qty }}</div></li>
+                {% endfor %}
+            </ol>
+            {% else %}<div class="empty small">Chưa có dữ liệu.</div>{% endif %}
+        </article>
+    </aside>
+</section>
+{% endblock %}
+
+{% block page_scripts %}
+{% if is_today %}
+<script>
+  (function () {
+    var el = document.getElementById("nowTime");
+    if (el) el.textContent = new Date().toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" });
+    // Today's figures change as orders are paid: refresh the page when the order list changes.
+    var t;
+    document.addEventListener("orders:changed", function () {
+      clearTimeout(t);
+      t = setTimeout(function () { window.location.reload(); }, 1500);
+    });
+  })();
+</script>
+{% endif %}
+{% endblock %}

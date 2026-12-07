@@ -1,0 +1,43 @@
+{% extends "base.html" %}
+{% block title %}Đăng nhập{% endblock %}
+
+{% block body %}
+<div class="auth-page">
+    <aside class="auth-side">
+        <a class="brand" href="{{ url_for('public.home') }}"><span class="brand-mark">{{ icon('coffee') }}</span>{{ cafe_name }}</a>
+        <div>
+            <h2>Quản lý quán cà phê gọn gàng trong một màn hình.</h2>
+            <p>Nhận đơn theo thời gian thực, theo dõi doanh thu, quản lý thực đơn và nhân sự.</p>
+        </div>
+        <small style="opacity:.7">© {{ cafe_name }}</small>
+    </aside>
+
+    <main class="auth-main">
+        <div class="auth-card">
+            <h1>Đăng nhập</h1>
+            <p class="muted">Dành cho nhân viên và quản lý quán.</p>
+
+            <form method="POST" action="{{ url_for('auth.login') }}" style="margin-top:22px;">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <input type="hidden" name="next" value="{{ next_url }}">
+                <div class="field">
+                    <label for="username">Tên đăng nhập</label>
+                    <input id="username" name="username" value="{{ username }}" autocomplete="username" required autofocus>
+                </div>
+                <div class="field">
+                    <label for="password">Mật khẩu</label>
+                    <input id="password" name="password" type="password" autocomplete="current-password" required>
+                </div>
+                <button class="btn btn-primary btn-lg btn-block" type="submit">Đăng nhập</button>
+            </form>
+
+            <p style="margin-top:18px;" class="small">
+                <a href="{{ url_for('customer.menu') }}">← Khách hàng? Vào trang gọi món</a>
+            </p>
+            {% if config.SEED_DEMO_DATA and config.DEBUG %}
+            <div class="demo-hint">Tài khoản demo: <code>admin / admin123</code> (quản trị) · <code>staff / staff123</code> (nhân viên)</div>
+            {% endif %}
+        </div>
+    </main>
+</div>
+{% endblock %}
